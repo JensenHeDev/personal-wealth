@@ -70,7 +70,7 @@ export function renderNetWorthChart(container, snapshots, masked) {
           : "middle";
       return `<text x="${p.x.toFixed(1)}" y="${
         height - 7
-      }" text-anchor="${anchor}" fill="#94a3b8" font-size="11" class="num">${escapeHtml(
+      }" text-anchor="${anchor}" fill="var(--chart-label)" font-size="11" class="num">${escapeHtml(
         p.snap.snapshot_date.slice(5)
       )}</text>`;
     })
@@ -82,25 +82,25 @@ export function renderNetWorthChart(container, snapshots, masked) {
       <svg id="nw-svg" viewBox="0 0 ${width} ${height}" style="width:100%;height:215px;display:block;user-select:none;">
         <defs>
           <linearGradient id="nwGrad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color="#0f172a" stop-opacity="0.08"/>
-            <stop offset="100%" stop-color="#0f172a" stop-opacity="0"/>
+            <stop offset="0%" stop-color="var(--chart-line)" stop-opacity="0.1"/>
+            <stop offset="100%" stop-color="var(--chart-line)" stop-opacity="0"/>
           </linearGradient>
         </defs>
-        <line x1="${padLeft}" x2="${width - padRight}" y1="${padTop}" y2="${padTop}" stroke="#e2e8f0" stroke-dasharray="3 3" stroke-width="1"/>
-        <line x1="${padLeft}" x2="${width - padRight}" y1="${padTop + plotH / 2}" y2="${padTop + plotH / 2}" stroke="#e2e8f0" stroke-dasharray="3 3" stroke-width="1"/>
-        <line x1="${padLeft}" x2="${width - padRight}" y1="${padTop + plotH}" y2="${padTop + plotH}" stroke="#e2e8f0" stroke-width="1"/>
+        <line x1="${padLeft}" x2="${width - padRight}" y1="${padTop}" y2="${padTop}" stroke="var(--chart-grid)" stroke-dasharray="3 3" stroke-width="1"/>
+        <line x1="${padLeft}" x2="${width - padRight}" y1="${padTop + plotH / 2}" y2="${padTop + plotH / 2}" stroke="var(--chart-grid)" stroke-dasharray="3 3" stroke-width="1"/>
+        <line x1="${padLeft}" x2="${width - padRight}" y1="${padTop + plotH}" y2="${padTop + plotH}" stroke="var(--chart-grid)" stroke-width="1"/>
         ${areaPath ? `<path d="${areaPath}" fill="url(#nwGrad)"/>` : ""}
         ${
           points.length > 1
-            ? `<path d="${linePath}" fill="none" stroke="#0f172a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`
+            ? `<path d="${linePath}" fill="none" stroke="var(--chart-line)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`
             : ""
         }
-        <line id="nw-cursor-line" x1="0" x2="0" y1="${padTop}" y2="${padTop + plotH}" stroke="#cbd5e1" stroke-dasharray="3 3" stroke-width="1"/>
+        <line id="nw-cursor-line" x1="0" x2="0" y1="${padTop}" y2="${padTop + plotH}" stroke="var(--chart-cursor)" stroke-dasharray="3 3" stroke-width="1"/>
         ${points
           .map(
             (p, idx) => `
           <g class="nw-pt" data-idx="${idx}">
-            <circle class="nw-dot" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3" fill="#ffffff" stroke="#0f172a" stroke-width="1.6"/>
+            <circle class="nw-dot" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3" fill="var(--chart-dot-fill)" stroke="var(--chart-line)" stroke-width="1.6"/>
             <rect x="${(p.x - hitW / 2).toFixed(1)}" y="0" width="${hitW.toFixed(1)}" height="${height}" fill="transparent" style="cursor:pointer;"/>
           </g>`
           )
@@ -123,10 +123,10 @@ export function renderNetWorthChart(container, snapshots, masked) {
     dots.forEach((d, i) => {
       if (i === idx) {
         d.setAttribute("r", "4.8");
-        d.setAttribute("fill", "#0f172a");
+        d.setAttribute("fill", "var(--chart-line)");
       } else {
         d.setAttribute("r", "2.8");
-        d.setAttribute("fill", "#ffffff");
+        d.setAttribute("fill", "var(--chart-dot-fill)");
       }
     });
 

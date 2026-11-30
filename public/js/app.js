@@ -17,6 +17,19 @@ import {
 } from "./format.js";
 import { icons } from "./icons.js";
 
+function resolveInitialTheme() {
+  const saved = localStorage.getItem("pw_theme");
+  if (saved === "dark" || saved === "light") return saved;
+  return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches
+    ? "dark"
+    : "light";
+}
+
+function applyTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  document.documentElement.style.colorScheme = theme;
+}
+
 const state = {
   authChecked: false,
   authenticated: false,
@@ -25,11 +38,21 @@ const state = {
   authMode: "login",
   activeTab: "overview", // overview | accounts | expenses | wool | stockpile
   masked: localStorage.getItem("pw_masked") === "1",
+  theme: resolveInitialTheme(),
   woolFilterDate: "", // 空字符串表示查看全部日期，否则按 YYYY-MM-DD 过滤并展示当天结余
   expenseFilterMonth: "", // YYYY-MM，空字符串默认当前月
   expenseFilterDate: "", // YYYY-MM-DD，空字符串表示查看所选月份全部
   dashboard: null,
 };
+
+applyTheme(state.theme);
+
+function toggleTheme() {
+  state.theme = state.theme === "dark" ? "light" : "dark";
+  localStorage.setItem("pw_theme", state.theme);
+  applyTheme(state.theme);
+  render();
+}
 
 const appRoot = document.getElementById("app");
 const modalRoot = document.getElementById("modal-root");
@@ -168,6 +191,11 @@ function renderAuth() {
 
   appRoot.innerHTML = `
     <div class="auth-shell">
+      <button type="button" id="btn-toggle-theme-auth" class="btn btn-ghost auth-theme-toggle" title="${
+        state.theme === "dark" ? "切换到白天模式" : "切换到黑夜模式"
+      }">
+        ${state.theme === "dark" ? icons.sun : icons.moon}
+      </button>
       <div class="auth-container">
         <div class="auth-brand">
           <div class="auth-logo">${icons.shield}</div>
@@ -225,6 +253,8 @@ function renderAuth() {
       </div>
     </div>
   `;
+
+  document.getElementById("btn-toggle-theme-auth").addEventListener("click", toggleTheme);
 
   appRoot.querySelectorAll("[data-auth-mode]").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -299,6 +329,11 @@ function renderMainApp() {
         </nav>
 
         <div class="topbar-actions">
+          <button type="button" id="btn-toggle-theme" class="btn btn-ghost" title="${
+            state.theme === "dark" ? "切换到白天模式" : "切换到黑夜模式"
+          }">
+            ${state.theme === "dark" ? icons.sun : icons.moon}
+          </button>
           <button type="button" id="btn-toggle-mask" class="btn btn-ghost" title="${
             state.masked ? "显示真实金额" : "隐藏全站金额（防窥屏）"
           }">
@@ -328,6 +363,8 @@ function renderMainApp() {
       renderMainApp();
     });
   });
+
+  document.getElementById("btn-toggle-theme").addEventListener("click", toggleTheme);
 
   document.getElementById("btn-toggle-mask").addEventListener("click", () => {
     state.masked = !state.masked;
@@ -1492,16 +1529,28 @@ function renderExpensesTab(container) {
   const budgetRemainingCents = budgetCents - selectedMonthTotalCents;
 
   const sortedCats = Object.entries(catSums).sort((a, b) => b[1] - a[1]);
-  const barShades = [
-    "#0f172a",
-    "#334155",
-    "#475569",
-    "#64748b",
-    "#94a3b8",
-    "#cbd5e1",
-    "#e2e8f0",
-    "#f1f5f9",
-  ];
+  const barShades =
+    state.theme === "dark"
+      ? [
+          "#e2e8f0",
+          "#cbd5e1",
+          "#94a3b8",
+          "#64748b",
+          "#475569",
+          "#334155",
+          "#263449",
+          "#1e293b",
+        ]
+      : [
+          "#0f172a",
+          "#334155",
+          "#475569",
+          "#64748b",
+          "#94a3b8",
+          "#cbd5e1",
+          "#e2e8f0",
+          "#f1f5f9",
+        ];
 
   const recentMonthDates = [...new Set(monthRecords.map((r) => r.expense_date))].slice(
     0,

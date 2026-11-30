@@ -1,4 +1,5 @@
 :root {
+  color-scheme: light;
   --bg: #f6f8fa;
   --surface: #ffffff;
   --surface-subtle: #f8fafc;
@@ -10,6 +11,26 @@
   --ink-secondary: #334155;
   --muted: #64748b;
   --subtle: #94a3b8;
+
+  --topbar-bg: rgba(246, 248, 250, 0.86);
+  --primary-bg: #0f172a;
+  --primary-hover: #1e293b;
+  --primary-ink: #ffffff;
+  --pill-hover: #e2e8f0;
+  --ghost-hover: rgba(15, 23, 42, 0.05);
+  --row-hover: rgba(248, 250, 252, 0.75);
+  --input-focus-bg: #ffffff;
+  --input-focus-ring: rgba(15, 23, 42, 0.07);
+  --backdrop: rgba(15, 23, 42, 0.32);
+  --spinner-track: rgba(15, 23, 42, 0.12);
+  --ratio-funds: #0f172a;
+  --ratio-stockpile: #64748b;
+
+  --chart-line: #0f172a;
+  --chart-grid: #e2e8f0;
+  --chart-cursor: #cbd5e1;
+  --chart-dot-fill: #ffffff;
+  --chart-label: #94a3b8;
 
   /* 克制的语义色：少量绿色表示收益，红色表示负债或亏损 */
   --gain: #059669;
@@ -33,6 +54,55 @@
 
   --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC",
     "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+}
+
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0b1120;
+  --surface: #111827;
+  --surface-subtle: #172033;
+  --surface-muted: #1e293b;
+  --border: rgba(148, 163, 184, 0.14);
+  --border-strong: rgba(148, 163, 184, 0.24);
+
+  --ink: #f1f5f9;
+  --ink-secondary: #cbd5e1;
+  --muted: #94a3b8;
+  --subtle: #64748b;
+
+  --topbar-bg: rgba(11, 17, 32, 0.84);
+  --primary-bg: #e2e8f0;
+  --primary-hover: #ffffff;
+  --primary-ink: #0f172a;
+  --pill-hover: #334155;
+  --ghost-hover: rgba(241, 245, 249, 0.08);
+  --row-hover: rgba(30, 41, 59, 0.55);
+  --input-focus-bg: #0f172a;
+  --input-focus-ring: rgba(241, 245, 249, 0.12);
+  --backdrop: rgba(2, 6, 23, 0.68);
+  --spinner-track: rgba(241, 245, 249, 0.15);
+  --ratio-funds: #e2e8f0;
+  --ratio-stockpile: #64748b;
+
+  --chart-line: #e2e8f0;
+  --chart-grid: rgba(148, 163, 184, 0.16);
+  --chart-cursor: rgba(148, 163, 184, 0.35);
+  --chart-dot-fill: #111827;
+  --chart-label: #64748b;
+
+  --gain: #34d399;
+  --gain-ink: #6ee7b7;
+  --gain-soft: rgba(16, 185, 129, 0.14);
+  --gain-border: rgba(52, 211, 153, 0.28);
+
+  --loss: #f87171;
+  --loss-ink: #fca5a5;
+  --loss-soft: rgba(239, 68, 68, 0.14);
+  --loss-border: rgba(248, 113, 113, 0.28);
+
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.28), 0 8px 24px -8px rgba(0, 0, 0, 0.42);
+  --shadow-card-hover: 0 2px 6px rgba(0, 0, 0, 0.34), 0 14px 32px -10px rgba(0, 0, 0, 0.52);
+  --shadow-modal: 0 24px 60px -12px rgba(0, 0, 0, 0.68);
 }
 
 *,
@@ -91,7 +161,7 @@ body {
   width: 24px;
   height: 24px;
   border-radius: 50%;
-  border: 2px solid rgba(15, 23, 42, 0.12);
+  border: 2px solid var(--spinner-track);
   border-top-color: var(--ink);
   animation: spin 0.75s linear infinite;
 }
@@ -104,11 +174,18 @@ body {
 
 /* 登录与注册视图 */
 .auth-shell {
+  position: relative;
   min-height: 100vh;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 32px 18px;
+}
+
+.auth-theme-toggle {
+  position: absolute;
+  top: 18px;
+  right: 20px;
 }
 
 .auth-container {
@@ -125,8 +202,8 @@ body {
   width: 44px;
   height: 44px;
   border-radius: 13px;
-  background: var(--ink);
-  color: #fff;
+  background: var(--primary-bg);
+  color: var(--primary-ink);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -206,7 +283,7 @@ body {
   position: sticky;
   top: 0;
   z-index: 30;
-  background: rgba(246, 248, 250, 0.86);
+  background: var(--topbar-bg);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--border);
@@ -233,8 +310,8 @@ body {
   width: 34px;
   height: 34px;
   border-radius: 10px;
-  background: var(--ink);
-  color: #fff;
+  background: var(--primary-bg);
+  color: var(--primary-ink);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -375,7 +452,7 @@ body {
 .pill-neutral {
   background: var(--surface-muted);
   color: var(--ink-secondary);
-  border-color: rgba(15, 23, 42, 0.06);
+  border-color: var(--border);
 }
 
 .pill-clickable {
@@ -384,7 +461,7 @@ body {
 }
 
 .pill-clickable:hover {
-  background: #e2e8f0;
+  background: var(--pill-hover);
 }
 
 /* 净资产公式构成栏 */
@@ -401,7 +478,7 @@ body {
   padding: 14px 16px;
   border-radius: var(--radius-lg);
   background: var(--surface-subtle);
-  border: 1px solid rgba(15, 23, 42, 0.045);
+  border: 1px solid var(--border);
 }
 
 .formula-label {
@@ -438,10 +515,10 @@ body {
 }
 
 .ratio-seg-funds {
-  background: #0f172a;
+  background: var(--ratio-funds);
 }
 .ratio-seg-stockpile {
-  background: #64748b;
+  background: var(--ratio-stockpile);
 }
 
 /* 独立流量指标双栏（当日投资盈亏 & 羊毛当日结余） */
@@ -509,13 +586,13 @@ body {
 }
 
 .btn-primary {
-  background: var(--ink);
-  color: #ffffff;
+  background: var(--primary-bg);
+  color: var(--primary-ink);
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.12);
 }
 
 .btn-primary:hover:not(:disabled) {
-  background: #1e293b;
+  background: var(--primary-hover);
 }
 
 .btn-secondary {
@@ -536,7 +613,7 @@ body {
 }
 
 .btn-ghost:hover:not(:disabled) {
-  background: rgba(15, 23, 42, 0.05);
+  background: var(--ghost-hover);
   color: var(--ink);
 }
 
@@ -672,7 +749,7 @@ body {
 }
 
 .clean-table tbody tr:hover td {
-  background: rgba(248, 250, 252, 0.75);
+  background: var(--row-hover);
 }
 
 /* 表单输入 */
@@ -720,9 +797,9 @@ body {
 
 .input:focus,
 .select:focus {
-  background: #ffffff;
+  background: var(--input-focus-bg);
   border-color: var(--ink);
-  box-shadow: 0 0 0 3px rgba(15, 23, 42, 0.07);
+  box-shadow: 0 0 0 3px var(--input-focus-ring);
 }
 
 .input-sm {
@@ -736,7 +813,7 @@ body {
   position: fixed;
   inset: 0;
   z-index: 60;
-  background: rgba(15, 23, 42, 0.32);
+  background: var(--backdrop);
   backdrop-filter: blur(3px);
   display: flex;
   align-items: center;
@@ -802,7 +879,7 @@ body {
 .empty-box {
   padding: 34px 20px;
   text-align: center;
-  border: 1px dashed rgba(15, 23, 42, 0.12);
+  border: 1px dashed var(--border-strong);
   border-radius: var(--radius-lg);
   background: var(--surface-subtle);
   color: var(--muted);
@@ -854,18 +931,19 @@ body {
 }
 
 .toast {
-  background: var(--ink);
-  color: #fff;
+  background: var(--primary-bg);
+  color: var(--primary-ink);
   padding: 10px 16px;
   border-radius: 11px;
   font-size: 13px;
-  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.22);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.24);
   pointer-events: auto;
   animation: fadeIn 0.16s ease;
 }
 
 .toast.error {
-  background: var(--loss-ink);
+  background: var(--loss);
+  color: #ffffff;
 }
 
 /* 响应式适配 */
