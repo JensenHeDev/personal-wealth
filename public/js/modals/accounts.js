@@ -34,7 +34,7 @@ export function openQuickCheckinModal() {
             const renderQuickFundRow = (f) => {
               const hasPnl = f.category === "stock" || f.category === "fund";
               return `
-                <div style="display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:10px;align-items:center;">
+                <div class="quick-checkin-row" style="display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:10px;align-items:center;">
                   <div style="font-size:13px;font-weight:500;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escapeHtml(
                     f.name
                   )}">
@@ -82,7 +82,7 @@ export function openQuickCheckinModal() {
                   .map((c) => {
                     const isCard = c.category === "credit_card";
                     return `
-                    <div style="display:grid;grid-template-columns:1.25fr 0.95fr 1.1fr;gap:10px;align-items:center;">
+                    <div class="quick-checkin-row" style="display:grid;grid-template-columns:1.25fr 0.95fr 1.1fr;gap:10px;align-items:center;">
                       <div style="font-size:13px;font-weight:500;">
                         ${escapeHtml(c.bank_or_platform)}
                         ${
