@@ -46,7 +46,7 @@ jobs:
 
       - name: Apply Personal Ledger launcher icon
         run: |
-          for dir in mobile/android/app/src/main/res/mipmap-*; do
+          for dir in mobile/android/app/src/main/res/mipmap-*dpi; do
             if [ -d "$dir" ]; then
               cp public/icons/icon-512.png "$dir/ic_launcher.png"
               cp public/icons/icon-512.png "$dir/ic_launcher_round.png"
