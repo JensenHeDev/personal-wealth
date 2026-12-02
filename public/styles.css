@@ -3002,6 +3002,20 @@ button,
   .flow-node-hub {
     grid-column: 1 / -1;
   }
+
+  /* 9. 移动端「快速盘点」弹窗每行改为上标题+下双输入框，输入金额不再拥挤 */
+  .quick-checkin-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 6px 8px !important;
+    padding: 9px 10px;
+    background: var(--surface-muted);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+  }
+
+  .quick-checkin-row > :first-child {
+    grid-column: 1 / -1;
+  }
 }
 
 @media (max-width: 560px) {
