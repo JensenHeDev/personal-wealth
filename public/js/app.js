@@ -67,6 +67,11 @@ function mountActiveTab(animate = false) {
   appRoot.querySelectorAll("[data-tab]").forEach((btn) => {
     const isActive = btn.getAttribute("data-tab") === state.activeTab;
     btn.classList.toggle("active", isActive);
+    if (isActive) {
+      btn.setAttribute("aria-current", "page");
+    } else {
+      btn.removeAttribute("aria-current");
+    }
   });
 
   tabContainer.classList.toggle("tab-fixed-viewport", state.activeTab !== "overview");
@@ -152,6 +157,39 @@ function renderMainApp() {
     </header>
 
     <main class="page-container" id="tab-content"></main>
+
+    <nav class="mobile-bottom-nav" aria-label="移动端主导航">
+      <button type="button" class="mobile-nav-item ${
+        state.activeTab === "overview" ? "active" : ""
+      }" data-tab="overview">
+        <span class="mobile-nav-icon">${icons.navOverview}</span>
+        <span class="mobile-nav-label">总览</span>
+      </button>
+      <button type="button" class="mobile-nav-item ${
+        state.activeTab === "accounts" ? "active" : ""
+      }" data-tab="accounts">
+        <span class="mobile-nav-icon">${icons.navAccounts}</span>
+        <span class="mobile-nav-label">资金</span>
+      </button>
+      <button type="button" class="mobile-nav-item ${
+        state.activeTab === "expenses" ? "active" : ""
+      }" data-tab="expenses">
+        <span class="mobile-nav-icon">${icons.navExpenses}</span>
+        <span class="mobile-nav-label">消费</span>
+      </button>
+      <button type="button" class="mobile-nav-item ${
+        state.activeTab === "wool" ? "active" : ""
+      }" data-tab="wool">
+        <span class="mobile-nav-icon">${icons.navWool}</span>
+        <span class="mobile-nav-label">羊毛</span>
+      </button>
+      <button type="button" class="mobile-nav-item ${
+        state.activeTab === "stockpile" ? "active" : ""
+      }" data-tab="stockpile">
+        <span class="mobile-nav-icon">${icons.navStockpile}</span>
+        <span class="mobile-nav-label">囤货</span>
+      </button>
+    </nav>
   `;
 
   appRoot.querySelectorAll("[data-tab]").forEach((btn) => {
@@ -160,6 +198,9 @@ function renderMainApp() {
       if (nextTab === state.activeTab) return;
       state.activeTab = nextTab;
       mountActiveTab(true);
+      if (window.innerWidth <= 768) {
+        window.scrollTo({ top: 0, behavior: "instant" });
+      }
     });
   });
 
@@ -261,3 +302,14 @@ async function bootstrap() {
 }
 
 bootstrap();
+
+if (
+  "serviceWorker" in navigator &&
+  (location.protocol === "https:" ||
+    location.hostname === "localhost" ||
+    location.hostname === "127.0.0.1")
+) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("/sw.js").catch(() => {});
+  });
+}

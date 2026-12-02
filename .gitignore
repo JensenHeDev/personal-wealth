@@ -9,3 +9,8 @@ data/*.db-wal
 *.tsbuildinfo
 next-env.d.ts
 .archify/
+desktop/node_modules/
+desktop/dist/
+mobile/node_modules/
+mobile/android/
+dist-android/

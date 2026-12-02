@@ -1,0 +1,68 @@
+{
+  "name": "personal-ledger-desktop",
+  "productName": "Personal Ledger",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Personal Ledger 个人资产管理仪表盘（Windows 桌面版 · 本地离线 / 云端同步双模式）",
+  "main": "main.mjs",
+  "scripts": {
+    "start": "electron .",
+    "build:win": "electron-builder --win",
+    "build:win-dir": "electron-builder --win --dir"
+  },
+  "devDependencies": {
+    "electron": "^35.7.5",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.personalledger.desktop",
+    "productName": "Personal Ledger",
+    "copyright": "Copyright © 2026 Personal Ledger",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.mjs",
+      "preload.cjs",
+      "connect.html",
+      "assets/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": "../server",
+        "to": "server",
+        "filter": ["**/*"]
+      },
+      {
+        "from": "../public",
+        "to": "public",
+        "filter": ["**/*"]
+      }
+    ],
+    "win": {
+      "icon": "assets/icon.ico",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        },
+        {
+          "target": "portable",
+          "arch": ["x64"]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Personal Ledger",
+      "artifactName": "Personal-Ledger-Setup-${version}.exe"
+    },
+    "portable": {
+      "artifactName": "Personal-Ledger-Portable-${version}.exe"
+    }
+  }
+}

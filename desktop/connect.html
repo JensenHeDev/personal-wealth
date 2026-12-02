@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>连接模式设置 · Personal Ledger</title>
+    <style>
+      :root {
+        --bg: #0b1320;
+        --card: #111c2e;
+        --border: rgba(148, 163, 184, 0.2);
+        --text: #f1f5f9;
+        --muted: #94a3b8;
+        --accent: #10b981;
+        --accent-hover: #059669;
+        --danger: #f87171;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        padding: 20px;
+        font-family: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        user-select: none;
+      }
+      .card {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        padding: 20px;
+      }
+      h2 {
+        margin: 0 0 6px;
+        font-size: 17px;
+        font-weight: 600;
+      }
+      p.desc {
+        margin: 0 0 18px;
+        font-size: 13px;
+        color: var(--muted);
+        line-height: 1.5;
+      }
+      .modes {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+        margin-bottom: 16px;
+      }
+      .mode-btn {
+        appearance: none;
+        background: rgba(15, 23, 42, 0.7);
+        border: 1.5px solid var(--border);
+        border-radius: 10px;
+        padding: 12px;
+        text-align: left;
+        color: var(--text);
+        cursor: pointer;
+        transition: border-color 0.15s, background 0.15s;
+      }
+      .mode-btn.active {
+        border-color: var(--accent);
+        background: rgba(16, 185, 129, 0.12);
+      }
+      .mode-btn strong {
+        display: block;
+        font-size: 14px;
+        margin-bottom: 4px;
+      }
+      .mode-btn span {
+        font-size: 12px;
+        color: var(--muted);
+      }
+      label {
+        display: block;
+        font-size: 13px;
+        color: var(--muted);
+        margin-bottom: 6px;
+      }
+      input[type="url"] {
+        width: 100%;
+        padding: 10px 12px;
+        border-radius: 9px;
+        border: 1px solid var(--border);
+        background: #09101c;
+        color: var(--text);
+        font-size: 13.5px;
+        outline: none;
+      }
+      input[type="url"]:focus {
+        border-color: var(--accent);
+      }
+      .url-wrap {
+        margin-bottom: 14px;
+      }
+      .error {
+        min-height: 18px;
+        font-size: 12px;
+        color: var(--danger);
+        margin-bottom: 10px;
+      }
+      .actions {
+        display: flex;
+        justify-content: flex-end;
+        gap: 10px;
+      }
+      button.btn {
+        padding: 9px 16px;
+        border-radius: 9px;
+        font-size: 13px;
+        font-weight: 500;
+        cursor: pointer;
+        border: 1px solid var(--border);
+        background: transparent;
+        color: var(--text);
+      }
+      button.btn.primary {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #052e16;
+        font-weight: 600;
+      }
+      button.btn.primary:hover {
+        background: var(--accent-hover);
+        color: #fff;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <h2>连接模式设置</h2>
+      <p class="desc">支持纯本地离线记账，或连接你的 Vercel 云端地址实现手机与电脑实时同步。</p>
+
+      <div class="modes">
+        <button type="button" class="mode-btn" id="btn-local" data-mode="local">
+          <strong>本地离线模式</strong>
+          <span>内置本机 SQLite，开箱即用</span>
+        </button>
+        <button type="button" class="mode-btn" id="btn-cloud" data-mode="cloud">
+          <strong>云端同步模式</strong>
+          <span>连接 Vercel，与手机实时互通</span>
+        </button>
+      </div>
+
+      <div class="url-wrap" id="url-wrap">
+        <label for="cloud-url">云端服务网址（例如 https://your-app.vercel.app）</label>
+        <input id="cloud-url" type="url" placeholder="https://personal-wealth.vercel.app" />
+      </div>
+
+      <div class="error" id="err-msg"></div>
+
+      <div class="actions">
+        <button type="button" class="btn" id="btn-cancel">取消</button>
+        <button type="button" class="btn primary" id="btn-save">保存并应用</button>
+      </div>
+    </div>
+
+    <script>
+      let currentMode = "local";
+      const btnLocal = document.getElementById("btn-local");
+      const btnCloud = document.getElementById("btn-cloud");
+      const urlWrap = document.getElementById("url-wrap");
+      const urlInput = document.getElementById("cloud-url");
+      const errMsg = document.getElementById("err-msg");
+
+      function setMode(mode) {
+        currentMode = mode === "cloud" ? "cloud" : "local";
+        btnLocal.classList.toggle("active", currentMode === "local");
+        btnCloud.classList.toggle("active", currentMode === "cloud");
+        urlWrap.style.opacity = currentMode === "cloud" ? "1" : "0.55";
+        errMsg.textContent = "";
+      }
+
+      btnLocal.addEventListener("click", () => setMode("local"));
+      btnCloud.addEventListener("click", () => {
+        setMode("cloud");
+        urlInput.focus();
+      });
+      document.getElementById("btn-cancel").addEventListener("click", () => {
+        window.desktopBridge.closeWindow();
+      });
+
+      document.getElementById("btn-save").addEventListener("click", async () => {
+        errMsg.textContent = "";
+        const rawUrl = urlInput.value.trim().replace(/\/+$/, "");
+        if (currentMode === "cloud") {
+          if (!/^https?:\/\/.+/i.test(rawUrl)) {
+            errMsg.textContent = "请输入以 https:// 或 http:// 开头的有效网址";
+            return;
+          }
+        }
+        const res = await window.desktopBridge.saveConfig({
+          mode: currentMode,
+          cloudUrl: rawUrl,
+        });
+        if (!res || !res.ok) {
+          errMsg.textContent = (res && res.error) || "保存失败";
+        }
+      });
+
+      (async () => {
+        const cfg = await window.desktopBridge.getConfig();
+        urlInput.value = cfg.cloudUrl || "";
+        setMode(cfg.mode || "local");
+      })();
+    </script>
+  </body>
+</html>
