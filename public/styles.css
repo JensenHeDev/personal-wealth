@@ -2040,7 +2040,7 @@ button,
 
 /* ========================= 6. 定高内部滑动框、吸顶表头与极简细滚动条 ========================= */
 .scroll-box {
-  height: 340px;
+  height: 235px;
   overflow-y: auto;
   overflow-x: auto;
   overscroll-behavior: contain;
@@ -2060,7 +2060,7 @@ button,
 @media (max-width: 720px) {
   .scroll-box {
     height: auto;
-    max-height: 380px;
+    max-height: 320px;
   }
 
   .scroll-box-accounts {
