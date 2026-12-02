@@ -13,6 +13,8 @@ import {
 import { getDb } from "./db.mjs";
 import {
   computeHoldingValuation,
+  fetchFundQuotes,
+  fetchStockQuotes,
   lookupMarketQuote,
   normalizeFundCode,
   normalizeStockTicker,
@@ -741,6 +743,110 @@ export async function handleApiRequest(req, res, urlObj) {
         }
         return sendJson(res, 200, { ok: true });
       }
+    }
+
+    // 9.4 批量导入股票 / 场内 ETF / 支付宝公募基金（一次查行情并批量入库）
+    if (pathname === "/api/fund-accounts/batch" && method === "POST") {
+      const body = await readJsonBody(req);
+      const category = body.category === "stock" ? "stock" : body.category === "fund" ? "fund" : "";
+      if (!category) {
+        return sendJson(res, 400, { error: "批量导入仅支持股票/ETF（stock）或支付宝基金（fund）" });
+      }
+      const rawItems = Array.isArray(body.items) ? body.items : [];
+      if (rawItems.length === 0) {
+        return sendJson(res, 400, { error: "请至少输入一条有效持仓（格式：代码 份额）" });
+      }
+      if (rawItems.length > 50) {
+        return sendJson(res, 400, { error: "单次最多批量导入 50 只标的" });
+      }
+
+      const parsed = [];
+      const failed = [];
+      for (const item of rawItems) {
+        const rawCode = String(item.ticker ?? "").trim();
+        const shares = Number(item.shares);
+        const customName = String(item.name ?? "").trim();
+        if (!rawCode || !Number.isFinite(shares) || shares <= 0) {
+          failed.push({ ticker: rawCode || "(空)", reason: "代码无效或份额需大于 0" });
+          continue;
+        }
+        try {
+          const key =
+            category === "stock"
+              ? normalizeStockTicker(rawCode).prefixed
+              : normalizeFundCode(rawCode);
+          parsed.push({ rawCode, key, shares, customName });
+        } catch (err) {
+          failed.push({ ticker: rawCode, reason: err.message });
+        }
+      }
+
+      const uniqueKeys = [...new Set(parsed.map((p) => p.key))];
+      const quoteMap =
+        uniqueKeys.length > 0
+          ? category === "stock"
+            ? await fetchStockQuotes(uniqueKeys)
+            : await fetchFundQuotes(uniqueKeys)
+          : new Map();
+
+      const db = await getDb();
+      const now = getNowTimestampString();
+      const stmts = [];
+      const created = [];
+
+      for (const p of parsed) {
+        const q = quoteMap.get(p.key);
+        const isOldBj = q && q.isStale && q.staleReason.includes("920xxx");
+        if (isOldBj) {
+          failed.push({ ticker: p.rawCode, reason: q.staleReason });
+          continue;
+        }
+        const val = q ? computeHoldingValuation(p.shares, q) : { balanceCents: 0, dailyPnlCents: 0, navMicros: 0, changePct: 0 };
+        const finalName = p.customName || q?.name || p.key.toUpperCase();
+        if (containsFullCardNumber(finalName)) {
+          failed.push({ ticker: p.rawCode, reason: "名称包含疑似银行卡号" });
+          continue;
+        }
+        stmts.push({
+          sql: `INSERT INTO fund_accounts
+            (user_id, category, name, balance_cents, daily_pnl_cents, ticker, shares,
+             quote_nav_micros, quote_change_pct, quote_source, quote_updated_at, auto_sync, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+          params: [
+            user.id,
+            category,
+            finalName,
+            val.balanceCents,
+            val.dailyPnlCents,
+            p.key,
+            p.shares,
+            val.navMicros,
+            val.changePct,
+            q?.source || "",
+            q?.quoteTime || "",
+            now,
+          ],
+        });
+        created.push({
+          ticker: p.key,
+          name: finalName,
+          shares: p.shares,
+          balanceCents: val.balanceCents,
+          quoteMatched: Boolean(q),
+        });
+      }
+
+      if (stmts.length > 0) {
+        await db.batch(stmts);
+      }
+
+      return sendJson(res, 200, {
+        ok: true,
+        createdCount: created.length,
+        failedCount: failed.length,
+        created,
+        failed,
+      });
     }
 
     // 9.5 实时行情查询与一键同步（A股/ETF/场外公募基金）

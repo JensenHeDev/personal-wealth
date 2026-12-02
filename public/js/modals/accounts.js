@@ -1,4 +1,4 @@
-import { apiFetch } from "../api.js";
+import { apiFetch, resetModalRequestKey } from "../api.js";
 import {
   COMMON_BANKS,
   CREDIT_CATEGORY_LABELS,
@@ -11,7 +11,7 @@ import {
 } from "../format.js";
 import { icons } from "../icons.js";
 import { appActions, state } from "../state.js";
-import { bindModalDismiss, bindSafeSubmit, closeModal, modalRoot, showToast } from "../ui.js";
+import { bindModalDismiss, bindSafeSubmit, closeModal, modalRoot, setModalDirty, showToast } from "../ui.js";
 
 export function openQuickCheckinModal() {
   const { fundAccounts, creditAccounts } = state.dashboard;
@@ -210,6 +210,14 @@ export function openFundModal(existing = null) {
           <h3 class="modal-title">${isEdit ? "编辑资金/理财账户" : "添加资金/理财账户"}</h3>
           <button type="button" class="btn btn-ghost btn-sm" id="modal-close">${icons.close}</button>
         </div>
+        ${
+          !isEdit
+            ? `<div class="segmented full" style="margin-bottom:16px;" role="tablist">
+                <button type="button" class="segmented-btn active" data-fund-mode="single">单条录入</button>
+                <button type="button" class="segmented-btn" data-fund-mode="batch">批量导入（基金 / 股票）</button>
+              </div>`
+            : ""
+        }
         <form id="fund-form" class="form-grid">
           <div class="form-field">
             <label class="form-label">账户类型</label>
@@ -293,9 +301,39 @@ export function openFundModal(existing = null) {
           <div id="modal-err" class="form-field full"></div>
           <div class="modal-footer" style="margin-top:6px;">
             <button type="button" class="btn btn-secondary" id="modal-cancel">取消</button>
+            ${
+              !isEdit
+                ? `<button type="button" class="btn btn-secondary" id="btn-save-and-continue">保存并继续添加</button>`
+                : ""
+            }
             <button type="submit" class="btn btn-primary">保存账户</button>
           </div>
         </form>
+        ${
+          !isEdit
+            ? `<form id="fund-batch-form" style="display:none;flex-direction:column;gap:12px;">
+                <div class="form-field">
+                  <label class="form-label">批量导入品类</label>
+                  <select class="select" name="batch_category" id="fund-batch-cat">
+                    <option value="fund" selected>支付宝基金 / 场外公募基金</option>
+                    <option value="stock">A 股股票 / 场内 ETF</option>
+                  </select>
+                </div>
+                <div class="form-field">
+                  <label class="form-label">持仓清单（每行一条：6位代码 + 空格/逗号 + 持仓份额/股数）</label>
+                  <textarea class="input num" id="fund-batch-text" rows="7" style="min-height:150px;resize:vertical;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;line-height:1.6;" placeholder="005827 15000&#10;161725 20000&#10;006479 6038.84"></textarea>
+                  <div class="text-subtle" style="font-size:11.5px;margin-top:4px;">
+                    提交后将自动批量拉取最新净值/现价、自动匹配基金/股票名称并计算市值与当日盈亏，一次全部添加完毕。
+                  </div>
+                </div>
+                <div id="batch-err"></div>
+                <div class="modal-footer" style="margin-top:4px;">
+                  <button type="button" class="btn btn-secondary" id="batch-cancel">取消</button>
+                  <button type="submit" class="btn btn-primary">一键查价并批量保存</button>
+                </div>
+              </form>`
+            : ""
+        }
       </div>
     </div>
   `;
@@ -410,10 +448,21 @@ export function openFundModal(existing = null) {
     }
   });
 
+  let keepOpenAfterSave = false;
+  const saveContinueBtn = document.getElementById("btn-save-and-continue");
+  if (saveContinueBtn) {
+    saveContinueBtn.addEventListener("click", () => {
+      keepOpenAfterSave = true;
+      document.getElementById("fund-form").requestSubmit();
+    });
+  }
+
   bindSafeSubmit(document.getElementById("fund-form"), async (e) => {
     const fd = new FormData(e.target);
     const errEl = document.getElementById("modal-err");
     errEl.innerHTML = "";
+    const shouldContinue = keepOpenAfterSave;
+    keepOpenAfterSave = false;
 
     const selectedCat = catSelect.value;
     const finalName =
@@ -440,13 +489,105 @@ export function openFundModal(existing = null) {
           shares: sharesInput.value ? Number(sharesInput.value) : 0,
         },
       });
-      closeModal();
-      showToast(isEdit ? "资金账户已更新" : "已添加资金账户");
-      await appActions.refreshDashboard();
+      if (shouldContinue && !isEdit) {
+        showToast(`已添加「${finalName}」，可继续录入下一只`);
+        nameInput.value = "";
+        balanceInput.value = "0";
+        pnlInput.value = "0";
+        tickerInput.value = "";
+        sharesInput.value = "";
+        quotePreviewMount.innerHTML = "";
+        lastPreviewQuote = null;
+        setModalDirty(false);
+        resetModalRequestKey();
+        await appActions.refreshDashboard();
+        if (autoSyncCheck.checked) {
+          tickerInput.focus();
+        } else {
+          nameInput.focus();
+        }
+      } else {
+        closeModal();
+        showToast(isEdit ? "资金账户已更新" : "已添加资金账户");
+        await appActions.refreshDashboard();
+      }
     } catch (err) {
       errEl.innerHTML = `<div class="error-box">${escapeHtml(err.message)}</div>`;
     }
   });
+
+  if (!isEdit) {
+    const singleForm = document.getElementById("fund-form");
+    const batchForm = document.getElementById("fund-batch-form");
+    const batchCancelBtn = document.getElementById("batch-cancel");
+    if (batchCancelBtn) {
+      batchCancelBtn.addEventListener("click", () => closeModal());
+    }
+    modalRoot.querySelectorAll("[data-fund-mode]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const mode = btn.getAttribute("data-fund-mode");
+        modalRoot.querySelectorAll("[data-fund-mode]").forEach((b) => {
+          b.classList.toggle("active", b === btn);
+        });
+        if (mode === "batch") {
+          singleForm.style.display = "none";
+          batchForm.style.display = "flex";
+          document.getElementById("fund-batch-text")?.focus();
+        } else {
+          batchForm.style.display = "none";
+          singleForm.style.display = "grid";
+        }
+      });
+    });
+
+    bindSafeSubmit(
+      batchForm,
+      async () => {
+        const batchErr = document.getElementById("batch-err");
+        batchErr.innerHTML = "";
+        const rawText = document.getElementById("fund-batch-text").value || "";
+        const batchCat = document.getElementById("fund-batch-cat").value;
+        const lines = rawText
+          .split(/\r?\n/)
+          .map((l) => l.trim())
+          .filter(Boolean);
+        if (lines.length === 0) {
+          batchErr.innerHTML = `<div class="error-box">请每行输入一条持仓，例如：005827 15000</div>`;
+          return;
+        }
+        const items = lines.map((line) => {
+          const parts = line.split(/[\s,，\t]+/).filter(Boolean);
+          return {
+            ticker: parts[0] || "",
+            shares: Number(parts[1]),
+            name: parts.slice(2).join(" "),
+          };
+        });
+        try {
+          const res = await apiFetch("/api/fund-accounts/batch", {
+            method: "POST",
+            body: { category: batchCat, items },
+          });
+          if (res.failedCount > 0 && res.createdCount === 0) {
+            batchErr.innerHTML = `<div class="error-box">${escapeHtml(
+              res.failed.map((f) => `${f.ticker}: ${f.reason}`).join("；")
+            )}</div>`;
+            return;
+          }
+          closeModal();
+          showToast(
+            res.failedCount > 0
+              ? `已批量添加 ${res.createdCount} 只，${res.failedCount} 只格式或代码有误已跳过`
+              : `已成功批量添加 ${res.createdCount} 只持仓并同步最新估值`
+          );
+          await appActions.refreshDashboard();
+        } catch (err) {
+          batchErr.innerHTML = `<div class="error-box">${escapeHtml(err.message)}</div>`;
+        }
+      },
+      "正在批量查价并保存…"
+    );
+  }
 }
 
 // 7.3 信用卡与信用负债弹窗

@@ -388,6 +388,37 @@ test("端到端核验：安全认证、权限隔离、防敏感卡号、资产�
   const aliceAfterRestore = (await alice.request("/api/dashboard")).data;
   assert.equal(aliceAfterRestore.stockpileItems.length, beforeRestoreStockCount);
 
+  // 验证批量导入支付宝基金（自动查净值、自动填名称并一次入库）
+  setMarketFetchForTesting(async (url) => {
+    if (url.includes("fundgz.1234567.com.cn/js/005827.js")) {
+      return new Response('jsonpgz({"fundcode":"005827","name":"易方达蓝筹精选混合","jzrq":"2026-12-02","dwjz":"2.0000","gsz":"2.1000","gszzl":"5.00","gztime":"2026-12-03 15:00"});', { status: 200 });
+    }
+    if (url.includes("fundgz.1234567.com.cn/js/161725.js")) {
+      return new Response('jsonpgz({"fundcode":"161725","name":"招商中证白酒指数A","jzrq":"2026-12-02","dwjz":"1.0000","gsz":"0.9800","gszzl":"-2.00","gztime":"2026-12-03 15:00"});', { status: 200 });
+    }
+    return new Response("", { status: 404 });
+  });
+  const batchRes = await bob.request("/api/fund-accounts/batch", {
+    method: "POST",
+    body: {
+      category: "fund",
+      items: [
+        { ticker: "005827", shares: 1000 },
+        { ticker: "161725", shares: 2000 },
+      ],
+    },
+  });
+  assert.equal(batchRes.status, 200);
+  assert.equal(batchRes.data.createdCount, 2);
+  assert.equal(batchRes.data.failedCount, 0);
+  const bobFunds = (await bob.request("/api/dashboard")).data.fundAccounts;
+  const efd = bobFunds.find((f) => f.ticker === "005827");
+  assert.ok(efd);
+  assert.equal(efd.name, "易方达蓝筹精选混合");
+  assert.equal(efd.balance_cents, 210000);
+  assert.equal(efd.daily_pnl_cents, 10000);
+  resetMarketStateForTesting();
+
   // 验证 Vercel Serverless Rewrite 入口 (/api/index?__path=auth/status)
   const vercelSimServer = http.createServer((req, res) => vercelHandler(req, res));
   await new Promise((resolve) => vercelSimServer.listen(0, "127.0.0.1", resolve));
