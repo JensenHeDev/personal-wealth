@@ -1,4 +1,5 @@
 import { clearModalRequestKey, resetModalRequestKey } from "./api.js";
+import { escapeHtml } from "./format.js";
 
 export const appRoot = document.getElementById("app");
 export const modalRoot = document.getElementById("modal-root");
@@ -84,18 +85,99 @@ export function bindSafeClick(btnEl, asyncHandler) {
   });
 }
 
-export function requestCloseModal() {
-  if (
-    modalDirty &&
-    !confirm("当前填写的内容尚未保存，确定放弃修改并关闭弹窗吗？")
-  ) {
-    return;
+let activeConfirmClose = null;
+
+/**
+ * 统一自定义确认弹窗（替代浏览器原生丑陋的 window.confirm）
+ */
+export function confirmDialog({
+  title = "确认操作",
+  message = "",
+  confirmText = "确定删除",
+  cancelText = "取消",
+  danger = true,
+} = {}) {
+  return new Promise((resolve) => {
+    const host = document.createElement("div");
+    const iconSvg = danger
+      ? `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/></svg>`
+      : `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></svg>`;
+
+    host.innerHTML = `
+      <div class="modal-backdrop confirm-backdrop" role="dialog" aria-modal="true" aria-labelledby="confirm-dialog-title">
+        <div class="modal-panel confirm-panel">
+          <div class="confirm-head">
+            <div class="confirm-icon ${danger ? "" : "info"}">${iconSvg}</div>
+            <div style="min-width:0;flex:1;">
+              <h3 class="confirm-title" id="confirm-dialog-title">${escapeHtml(title)}</h3>
+              ${message ? `<p class="confirm-desc">${escapeHtml(message)}</p>` : ""}
+            </div>
+          </div>
+          <div class="modal-footer" style="margin-top:20px;">
+            <button type="button" class="btn btn-secondary" data-confirm-cancel>${escapeHtml(
+              cancelText
+            )}</button>
+            <button type="button" class="btn ${
+              danger ? "btn-danger" : "btn-primary"
+            }" data-confirm-ok>${escapeHtml(confirmText)}</button>
+          </div>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(host);
+
+    const bg = host.querySelector(".confirm-backdrop");
+    const cancelBtn = host.querySelector("[data-confirm-cancel]");
+    const okBtn = host.querySelector("[data-confirm-ok]");
+    let settled = false;
+
+    function finish(result) {
+      if (settled) return;
+      settled = true;
+      activeConfirmClose = null;
+      window.removeEventListener("keydown", onKey, true);
+      bg.classList.add("is-closing");
+      setTimeout(() => {
+        host.remove();
+        resolve(result);
+      }, 115);
+    }
+
+    function onKey(e) {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        finish(false);
+      }
+    }
+
+    activeConfirmClose = () => finish(false);
+    window.addEventListener("keydown", onKey, true);
+    cancelBtn.addEventListener("click", () => finish(false));
+    okBtn.addEventListener("click", () => finish(true));
+    bg.addEventListener("mousedown", (e) => {
+      if (e.target === bg) finish(false);
+    });
+    okBtn.focus();
+  });
+}
+
+export async function requestCloseModal() {
+  if (modalDirty) {
+    const ok = await confirmDialog({
+      title: "放弃未保存的修改？",
+      message: "当前填写的内容尚未保存，关闭弹窗将丢失已输入的内容。",
+      confirmText: "放弃并关闭",
+      cancelText: "继续编辑",
+      danger: true,
+    });
+    if (!ok) return;
   }
   closeModal();
 }
 
 window.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && modalRoot.innerHTML) {
+  if (e.key === "Escape" && !activeConfirmClose && modalRoot.innerHTML) {
     requestCloseModal();
   }
 });

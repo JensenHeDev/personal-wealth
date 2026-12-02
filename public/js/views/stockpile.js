@@ -3,7 +3,7 @@ import { escapeHtml, formatMoney, pnlClass } from "../format.js";
 import { icons } from "../icons.js";
 import { openStockpileModal } from "../modals/records.js";
 import { appActions, state } from "../state.js";
-import { bindImeSafeSearch, bindPaginationEvents, bindSafeClick, paginateList, renderPaginationHtml, showToast } from "../ui.js";
+import { bindImeSafeSearch, bindPaginationEvents, bindSafeClick, confirmDialog, paginateList, renderPaginationHtml, showToast } from "../ui.js";
 
 export function renderStockpileTab(container) {
   const { stockpileItems, metrics } = state.dashboard;
@@ -275,7 +275,12 @@ export function renderStockpileTab(container) {
   container.querySelectorAll("[data-del-stock]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       const id = btn.getAttribute("data-del-stock");
-      if (!confirm("确定删除该囤货条目吗？")) return;
+      const ok = await confirmDialog({
+        title: "删除该囤货条目？",
+        message: "删除后该物品的成本与估值将从囤货合计与净资产中移除。",
+        confirmText: "确认删除",
+      });
+      if (!ok) return;
       try {
         await apiFetch(`/api/stockpile-items?id=${id}`, { method: "DELETE" });
         showToast("囤货条目已删除");

@@ -4,7 +4,7 @@ import { EXPENSE_CATEGORY_LABELS, escapeHtml, formatMoney } from "../format.js";
 import { icons } from "../icons.js";
 import { openBudgetModal, openExpenseModal } from "../modals/records.js";
 import { appActions, state } from "../state.js";
-import { bindImeSafeSearch, bindPaginationEvents, bindSafeClick, paginateList, renderPaginationHtml, showToast } from "../ui.js";
+import { bindImeSafeSearch, bindPaginationEvents, bindSafeClick, confirmDialog, paginateList, renderPaginationHtml, showToast } from "../ui.js";
 
 export function renderExpensesTab(container) {
   const { expenseRecords = [], metrics, today } = state.dashboard;
@@ -429,7 +429,12 @@ export function renderExpensesTab(container) {
   container.querySelectorAll("[data-del-exp]").forEach((btn) => {
     bindSafeClick(btn, async () => {
       const id = btn.getAttribute("data-del-exp");
-      if (!confirm("确定删除这笔消费记录吗？")) return;
+      const ok = await confirmDialog({
+        title: "删除这笔消费记录？",
+        message: "删除后本月消费统计与预算进度将同步更新。",
+        confirmText: "确认删除",
+      });
+      if (!ok) return;
       try {
         await apiFetch(`/api/expenses?id=${id}`, { method: "DELETE" });
         showToast("消费记录已删除");

@@ -5,7 +5,7 @@ import { escapeHtml, formatMoney, pillClassForDelta, pnlClass } from "../format.
 import { icons } from "../icons.js";
 import { openCustomSnapshotModal, openSnapshotDetailModal } from "../modals/system.js";
 import { SNAPSHOT_PAGE_SIZE, appActions, setEffectCleanup, state } from "../state.js";
-import { bindSafeClick, showToast } from "../ui.js";
+import { bindSafeClick, confirmDialog, showToast } from "../ui.js";
 
 export function renderOverviewTab(container) {
   const { metrics, snapshots, today } = state.dashboard;
@@ -759,7 +759,12 @@ export function renderOverviewTab(container) {
   container.querySelectorAll("[data-del-snapshot]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       const id = btn.getAttribute("data-del-snapshot");
-      if (!confirm("确定删除该日期的资产快照吗？删除后相邻日期的较前日变化将自动重算。")) return;
+      const ok = await confirmDialog({
+        title: "删除该日期的资产快照？",
+        message: "删除后相邻日期的较前次变化将自动重新计算。",
+        confirmText: "确认删除",
+      });
+      if (!ok) return;
       try {
         await apiFetch(`/api/snapshots?id=${id}`, { method: "DELETE" });
         showToast("快照已删除");

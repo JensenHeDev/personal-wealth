@@ -3,7 +3,7 @@ import { CREDIT_CATEGORY_LABELS, FUND_CATEGORY_LABELS, escapeHtml, formatMoney, 
 import { icons } from "../icons.js";
 import { openCreditModal, openFundModal, openQuickCheckinModal } from "../modals/accounts.js";
 import { appActions, state } from "../state.js";
-import { bindSafeClick, showToast } from "../ui.js";
+import { bindSafeClick, confirmDialog, showToast } from "../ui.js";
 
 export function renderAccountsTab(container) {
   const { fundAccounts, creditAccounts, metrics } = state.dashboard;
@@ -456,7 +456,13 @@ export function renderAccountsTab(container) {
   container.querySelectorAll("[data-del-fund]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       const id = btn.getAttribute("data-del-fund");
-      if (!confirm("确定删除该资金账户吗？")) return;
+      const acc = fundAccounts.find((x) => String(x.id) === String(id));
+      const ok = await confirmDialog({
+        title: `删除资金账户${acc ? `「${acc.name}」` : ""}？`,
+        message: "删除后该账户余额将不再计入当前净资产（历史已保存快照不受影响）。",
+        confirmText: "确认删除",
+      });
+      if (!ok) return;
       try {
         await apiFetch(`/api/fund-accounts?id=${id}`, { method: "DELETE" });
         showToast("资金账户已删除");
@@ -480,7 +486,13 @@ export function renderAccountsTab(container) {
   container.querySelectorAll("[data-del-credit]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       const id = btn.getAttribute("data-del-credit");
-      if (!confirm("确定删除该信用/负债账户吗？")) return;
+      const acc = creditAccounts.find((x) => String(x.id) === String(id));
+      const ok = await confirmDialog({
+        title: `删除信用/负债账户${acc ? `「${acc.bank_or_platform}」` : ""}？`,
+        message: "删除后该账户欠款将不再计入当前负债总额。",
+        confirmText: "确认删除",
+      });
+      if (!ok) return;
       try {
         await apiFetch(`/api/credit-accounts?id=${id}`, { method: "DELETE" });
         showToast("信用账户已删除");

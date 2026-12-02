@@ -9,7 +9,7 @@ import {
 } from "../format.js";
 import { icons } from "../icons.js";
 import { appActions, state } from "../state.js";
-import { bindModalDismiss, bindSafeClick, bindSafeSubmit, closeModal, modalRoot, setModalDirty, showToast } from "../ui.js";
+import { bindModalDismiss, bindSafeClick, bindSafeSubmit, closeModal, confirmDialog, modalRoot, setModalDirty, showToast } from "../ui.js";
 
 export function openCustomSnapshotModal() {
   modalRoot.innerHTML = `
@@ -350,11 +350,13 @@ export function openSettingsModal() {
         if (!Array.isArray(parsed.fundAccounts) || !Array.isArray(parsed.creditAccounts)) {
           throw new Error("备份文件格式不匹配：请确认选择的是本系统导出的 JSON 文件");
         }
-        if (
-          !confirm(
-            `确定从「${file.name}」恢复数据吗？当前账号下的资金账户、负债、消费、羊毛、囤货与历史快照将被备份内容完整覆盖。`
-          )
-        ) {
+        const ok = await confirmDialog({
+          title: `从「${file.name}」恢复全量数据？`,
+          message: "当前账号下的资金账户、负债、消费、羊毛、囤货与历史快照将被该备份内容完整覆盖。",
+          confirmText: "确认覆盖恢复",
+          danger: true,
+        });
+        if (!ok) {
           importInput.value = "";
           return;
         }

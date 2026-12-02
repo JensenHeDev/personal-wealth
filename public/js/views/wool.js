@@ -3,7 +3,7 @@ import { WOOL_STATUS_LABELS, WOOL_TYPE_LABELS, escapeHtml, formatMoney, pnlClass
 import { icons } from "../icons.js";
 import { openWoolModal } from "../modals/records.js";
 import { appActions, state } from "../state.js";
-import { bindImeSafeSearch, bindPaginationEvents, bindSafeClick, paginateList, renderPaginationHtml, showToast } from "../ui.js";
+import { bindImeSafeSearch, bindPaginationEvents, bindSafeClick, confirmDialog, paginateList, renderPaginationHtml, showToast } from "../ui.js";
 
 export function renderWoolTab(container) {
   const { woolRecords, metrics, today } = state.dashboard;
@@ -371,7 +371,12 @@ export function renderWoolTab(container) {
   container.querySelectorAll("[data-del-wool]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       const id = btn.getAttribute("data-del-wool");
-      if (!confirm("确定删除这条薅羊毛记录吗？")) return;
+      const ok = await confirmDialog({
+        title: "删除这条薅羊毛记录？",
+        message: "删除后该记录的盈亏或待兑现面值将从统计中移除。",
+        confirmText: "确认删除",
+      });
+      if (!ok) return;
       try {
         await apiFetch(`/api/wool-records?id=${id}`, { method: "DELETE" });
         showToast("记录已删除");
