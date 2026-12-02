@@ -139,7 +139,7 @@ export function renderStockpileTab(container) {
         : ""
     }
 
-    <section class="card">
+    <section class="card card-fill">
       <div class="card-header">
         <div>
           <h2 class="card-title">囤货清单</h2>

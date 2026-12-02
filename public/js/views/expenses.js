@@ -217,7 +217,7 @@ export function renderExpensesTab(container) {
       </div>
     </section>
 
-    <section class="card">
+    <section class="card card-fill">
       <div class="card-header">
         <div>
           <h2 class="card-title">每日消费明细</h2>

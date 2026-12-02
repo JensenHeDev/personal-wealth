@@ -273,7 +273,7 @@ export function renderAccountsTab(container) {
       </div>
     </section>
 
-    <div class="grid-2" style="align-items:stretch;">
+    <div class="grid-2 card-fill-grid" style="align-items:stretch;">
       <!-- 左栏：理财与资金账户 -->
       <section class="card" style="display:flex;flex-direction:column;">
         <div class="card-header">

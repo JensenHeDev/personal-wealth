@@ -2061,6 +2061,40 @@ button,
   scrollbar-color: var(--border-strong) transparent;
 }
 
+/* 桌面大屏单屏工作台锁底对齐：4 个子页面下边距严格一致，列表框自动吃满剩余高度 */
+@media (min-width: 1121px) and (min-height: 760px) {
+  .page-container.tab-fixed-viewport {
+    height: calc(100vh - 64px);
+    padding-bottom: 28px;
+    overflow: hidden;
+  }
+
+  .page-container.tab-fixed-viewport > .card-fill,
+  .page-container.tab-fixed-viewport > .grid-2.card-fill-grid {
+    flex: 1;
+    min-height: 0;
+  }
+
+  .page-container.tab-fixed-viewport > .card-fill {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .page-container.tab-fixed-viewport > .grid-2.card-fill-grid > .card {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .page-container.tab-fixed-viewport .scroll-box,
+  .page-container.tab-fixed-viewport .scroll-box-accounts {
+    flex: 1;
+    min-height: 0;
+    height: auto;
+    max-height: none;
+  }
+}
+
 @media (max-width: 720px) {
   .scroll-box {
     height: auto;

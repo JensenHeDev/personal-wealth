@@ -69,6 +69,8 @@ function mountActiveTab(animate = false) {
     btn.classList.toggle("active", isActive);
   });
 
+  tabContainer.classList.toggle("tab-fixed-viewport", state.activeTab !== "overview");
+
   if (animate) {
     tabContainer.classList.remove("tab-panel-enter");
     void tabContainer.offsetWidth;
