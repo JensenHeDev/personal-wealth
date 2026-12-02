@@ -2704,3 +2704,275 @@ button,
     grid-template-columns: 1fr;
   }
 }
+
+/* ============================================================================
+ * 移动端专项优化（严格限定 <= 768px，绝不影响桌面宽屏与 Windows 版）
+ * ============================================================================ */
+.mobile-card-list {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  /* 1. 顶栏零重叠：保留品牌图标，窄屏隐藏文字避免与右侧按钮冲突 */
+  .topbar-inner {
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .brand-group {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .brand-group > div {
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .brand-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .topbar-actions {
+    gap: 5px;
+  }
+
+  /* 2. 移动端明细切换为无横滑卡片列表 */
+  .desktop-table-only {
+    display: none !important;
+  }
+
+  .mobile-card-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .mobile-record-card {
+    background: var(--surface-muted);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 12px 13px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .mobile-record-top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .mobile-record-title-wrap {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    min-width: 0;
+    flex: 1;
+  }
+
+  .mobile-record-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--ink);
+    word-break: break-word;
+  }
+
+  .mobile-record-amt-wrap {
+    text-align: right;
+    flex-shrink: 0;
+  }
+
+  .mobile-record-amt {
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--ink);
+    white-space: nowrap;
+  }
+
+  .mobile-record-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    font-size: 12px;
+    color: var(--muted);
+    padding-top: 6px;
+    border-top: 1px dashed var(--border);
+  }
+
+  .mobile-record-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .mobile-record-sub {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    font-size: 11.5px;
+    color: var(--subtle);
+  }
+
+  .mobile-record-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+
+  .mobile-record-actions .btn-sm {
+    min-height: 30px;
+    padding: 0 9px;
+    font-size: 12px;
+  }
+
+  /* 3. 修复筛选栏 flex-direction:column + flex-wrap:wrap 导致的搜索框右侧溢出 */
+  .filter-toolbar {
+    flex-direction: column;
+    flex-wrap: nowrap !important;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .filter-toolbar [data-search-input],
+  .card-header [data-search-input] {
+    width: 100% !important;
+    max-width: 100%;
+    flex: none !important;
+  }
+
+  .date-input-mobile[data-empty="true"] {
+    position: relative;
+    min-width: 112px;
+    color: transparent;
+  }
+
+  .date-input-mobile[data-empty="true"]::before {
+    content: "按日筛选";
+    position: absolute;
+    left: 10px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--subtle);
+    font-size: 13px;
+    pointer-events: none;
+  }
+
+  /* 4. 资金分组头改为双行布局，不折断 (+ / 18只) */
+  .acc-group-head {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    padding: 10px 12px;
+  }
+
+  .acc-group-head > span:first-child {
+    justify-content: flex-start;
+    white-space: nowrap;
+  }
+
+  .acc-group-head > span:last-child {
+    justify-content: space-between;
+    width: 100%;
+    padding-left: 18px;
+    white-space: nowrap;
+  }
+
+  /* 5. 单条持仓行左右对齐，消除左侧大片空白 */
+  .account-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding: 12px 2px;
+  }
+
+  .account-main {
+    flex: none;
+    width: 100%;
+  }
+
+  .acc-name-text {
+    max-width: calc(100% - 82px);
+  }
+
+  .account-right {
+    width: 100%;
+    margin-left: 0;
+    justify-content: space-between;
+    padding-top: 2px;
+  }
+
+  .account-right > div:first-child {
+    text-align: left !important;
+  }
+
+  /* 6. KPI 卡片改为紧凑 2 列宫格，减少竖向滚动距离 */
+  .grid-4,
+  .grid-3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 10px;
+  }
+
+  .grid-3 > :nth-child(3):last-child {
+    grid-column: 1 / -1;
+  }
+
+  .grid-4 .card-compact,
+  .grid-3 .card-compact {
+    padding: 13px 12px;
+  }
+
+  .grid-4 .metric-big,
+  .grid-3 .metric-big {
+    font-size: 20px;
+    line-height: 1.25;
+  }
+
+  /* 7. 囤货对比条头部改为双行，避免长名称折成 3 行 */
+  .bar-compare-head {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+  }
+
+  .bar-compare-head > div:first-child {
+    justify-content: space-between;
+  }
+
+  .bar-compare-head > div:last-child {
+    justify-content: space-between;
+  }
+
+  /* 8. 总览资金流向拓扑精简：隐藏拖拽提示与重置按钮，改 2 列 + 全宽枢纽 */
+  .flow-card .card-subtitle,
+  #btn-reset-flow {
+    display: none;
+  }
+
+  .flow-stage {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8px;
+    padding: 10px;
+  }
+
+  .flow-node-hub {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 560px) {
+  .brand-group > div {
+    display: none;
+  }
+
+  #btn-save-snapshot {
+    padding: 0 10px;
+  }
+}

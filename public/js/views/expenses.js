@@ -277,7 +277,9 @@ export function renderExpensesTab(container) {
           <input type="search" id="expense-search-input" data-search-input class="input input-sm" style="width:168px;" value="${escapeHtml(
             state.expenseSearch || ""
           )}" placeholder="搜索备注/分类 (/)" />
-          <input type="date" id="expense-date-picker" class="input input-sm num" style="width:auto;" value="${escapeHtml(
+          <input type="date" id="expense-date-picker" class="input input-sm num date-input-mobile" data-empty="${
+            quickRange === "date" && filterDate ? "false" : "true"
+          }" style="width:auto;" value="${escapeHtml(
             quickRange === "date" ? filterDate : ""
           )}" title="按具体某天筛选" />
         </div>
@@ -290,7 +292,7 @@ export function renderExpensesTab(container) {
                 ? `${escapeHtml(filterDate)} 暂无消费记录`
                 : `${escapeHtml(activeMonth)} 暂无消费记录，点击右上角「记一笔消费」开始记录。`
             }</div>`
-          : `<div class="table-wrap scroll-box">
+          : `<div class="table-wrap scroll-box desktop-table-only">
               <table class="clean-table">
                 <thead>
                   <tr>
@@ -340,6 +342,38 @@ export function renderExpensesTab(container) {
                     .join("")}
                 </tbody>
               </table>
+            </div>
+            <div class="mobile-card-list">
+              ${displayedRecords
+                .map(
+                  (r) => `
+                <div class="mobile-record-card">
+                  <div class="mobile-record-top">
+                    <div class="mobile-record-title-wrap">
+                      <span class="pill pill-neutral" style="font-size:11px;padding:1px 7px;">${escapeHtml(
+                        EXPENSE_CATEGORY_LABELS[r.category] || r.category
+                      )}</span>
+                      <span class="mobile-record-title">${escapeHtml(
+                        r.note || EXPENSE_CATEGORY_LABELS[r.category] || "日常消费"
+                      )}</span>
+                      ${
+                        Number(r.is_large)
+                          ? `<span class="pill pill-neutral" style="padding:1px 6px;font-size:10.5px;">大额</span>`
+                          : ""
+                      }
+                    </div>
+                    <div class="num text-loss mobile-record-amt">-${formatMoney(r.amount_cents, { masked })}</div>
+                  </div>
+                  <div class="mobile-record-foot">
+                    <span class="text-subtle num" style="font-size:12px;">${escapeHtml(r.expense_date)}</span>
+                    <div class="mobile-record-actions">
+                      <button type="button" class="btn btn-ghost btn-sm" data-edit-exp="${r.id}" title="编辑">${icons.edit}</button>
+                      <button type="button" class="btn btn-danger-ghost btn-sm" data-del-exp="${r.id}" title="删除">${icons.trash}</button>
+                    </div>
+                  </div>
+                </div>`
+                )
+                .join("")}
             </div>
             ${
               displayedRecords.length > 6

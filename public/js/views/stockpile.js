@@ -164,7 +164,7 @@ export function renderStockpileTab(container) {
                 ? `未找到包含「${escapeHtml(state.stockpileSearch)}」的囤货物品`
                 : "暂无囤货记录，点击右上角「添加囤货物品」录入你的库存与估值。"
             }</div>`
-          : `<div class="table-wrap scroll-box">
+          : `<div class="table-wrap scroll-box desktop-table-only">
               <table class="clean-table">
                 <thead>
                   <tr>
@@ -229,6 +229,46 @@ export function renderStockpileTab(container) {
                     .join("")}
                 </tbody>
               </table>
+            </div>
+            <div class="mobile-card-list">
+              ${filteredStock
+                .map((item) => {
+                  const chipCls = item.pnl > 0 ? "up" : item.pnl < 0 ? "down" : "flat";
+                  return `
+                    <div class="mobile-record-card">
+                      <div class="mobile-record-top">
+                        <div class="mobile-record-title-wrap">
+                          <span class="mobile-record-title">${escapeHtml(item.name)}</span>
+                          <span class="text-subtle num" style="font-size:12px;">×${escapeHtml(
+                            item.quantity
+                          )}${escapeHtml(item.unit || "件")}</span>
+                          <span class="quote-pct-chip ${chipCls}">${item.pct > 0 ? "+" : ""}${item.pct}%</span>
+                        </div>
+                        <div class="num mobile-record-amt">${formatMoney(
+                          isMarket ? item.rowMarket : item.rowCost,
+                          { masked }
+                        )}</div>
+                      </div>
+                      <div class="mobile-record-meta num">
+                        <span>成本 ${formatMoney(item.rowCost, { masked })}</span>
+                        <span>现估 ${formatMoney(item.rowMarket, { masked })}</span>
+                        <span class="${pnlClass(item.pnl)}">浮盈 ${formatMoney(item.pnl, {
+                    masked,
+                    showSign: true,
+                  })}</span>
+                      </div>
+                      <div class="mobile-record-foot">
+                        <span class="text-subtle" style="font-size:11.5px;">${escapeHtml(
+                          item.note || "无备注"
+                        )}</span>
+                        <div class="mobile-record-actions">
+                          <button type="button" class="btn btn-ghost btn-sm" data-edit-stock="${item.id}" title="编辑">${icons.edit}</button>
+                          <button type="button" class="btn btn-danger-ghost btn-sm" data-del-stock="${item.id}" title="删除">${icons.trash}</button>
+                        </div>
+                      </div>
+                    </div>`;
+                })
+                .join("")}
             </div>
             ${
               filteredStock.length > 6

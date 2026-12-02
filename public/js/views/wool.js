@@ -184,7 +184,9 @@ export function renderWoolTab(container) {
           <button type="button" class="btn ${
             quickRange === "30d" ? "btn-primary" : "btn-secondary"
           } btn-sm" data-wool-range="30d">近 30 天</button>
-          <input type="date" id="wool-date-picker" class="input input-sm num" style="width:auto;" value="${escapeHtml(
+          <input type="date" id="wool-date-picker" class="input input-sm num date-input-mobile" data-empty="${
+            quickRange === "date" && filterDate ? "false" : "true"
+          }" style="width:auto;" value="${escapeHtml(
             quickRange === "date" ? filterDate : ""
           )}" title="按具体某天筛选" />
         </div>
@@ -209,7 +211,7 @@ export function renderWoolTab(container) {
           ? `<div class="empty-box">${
               filterDate ? `${escapeHtml(filterDate)} 暂无薅羊毛记录` : "暂无薅羊毛记录，点击右上角「新增羊毛记录」开始记一笔。"
             }</div>`
-          : `<div class="table-wrap scroll-box">
+          : `<div class="table-wrap scroll-box desktop-table-only">
               <table class="clean-table">
                 <thead>
                   <tr>
@@ -293,6 +295,59 @@ export function renderWoolTab(container) {
                     .join("")}
                 </tbody>
               </table>
+            </div>
+            <div class="mobile-card-list">
+              ${filtered
+                .map((w) => {
+                  const statusBadge =
+                    w.status === "sold"
+                      ? `<span class="pill pill-gain" style="font-size:11px;padding:1px 7px;">已兑现</span>`
+                      : w.status === "expired"
+                      ? `<span class="pill pill-loss" style="font-size:11px;padding:1px 7px;">已过期</span>`
+                      : `<span class="pill pill-neutral" style="font-size:11px;padding:1px 7px;">待兑现</span>`;
+                  return `
+                    <div class="mobile-record-card">
+                      <div class="mobile-record-top">
+                        <div class="mobile-record-title-wrap">
+                          <span class="mobile-record-title">${escapeHtml(w.item_name)}</span>
+                          ${statusBadge}
+                        </div>
+                        <div class="num mobile-record-amt ${
+                          w.status === "pending" ? "text-subtle" : pnlClass(w.actual_pnl_cents)
+                        }">
+                          ${
+                            w.status === "pending"
+                              ? w.face_value_cents > 0
+                                ? `面值 ${formatMoney(w.face_value_cents, { masked })}`
+                                : "待兑现"
+                              : formatMoney(w.actual_pnl_cents, { masked, showSign: true })
+                          }
+                        </div>
+                      </div>
+                      ${
+                        w.note
+                          ? `<div class="text-subtle" style="font-size:11.5px;margin-top:2px;">${escapeHtml(w.note)}</div>`
+                          : ""
+                      }
+                      <div class="mobile-record-foot">
+                        <span class="text-subtle num" style="font-size:12px;">${escapeHtml(
+                          w.record_date
+                        )} · ${escapeHtml(WOOL_TYPE_LABELS[w.type] || w.type)}${
+                    w.cost_cents > 0 ? ` · 成本 ${formatMoney(w.cost_cents, { masked })}` : ""
+                  }</span>
+                        <div class="mobile-record-actions">
+                          ${
+                            w.status === "pending"
+                              ? `<button type="button" class="btn btn-secondary btn-sm" data-settle-wool="${w.id}">兑现</button>`
+                              : ""
+                          }
+                          <button type="button" class="btn btn-ghost btn-sm" data-edit-wool="${w.id}" title="编辑">${icons.edit}</button>
+                          <button type="button" class="btn btn-danger-ghost btn-sm" data-del-wool="${w.id}" title="删除">${icons.trash}</button>
+                        </div>
+                      </div>
+                    </div>`;
+                })
+                .join("")}
             </div>
             ${
               filtered.length > 6

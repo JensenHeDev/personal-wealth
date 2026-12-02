@@ -150,7 +150,7 @@ export function renderOverviewTab(container) {
         <div class="formula-item">
           <div class="formula-label">
             <span>资金总额</span>
-            <button type="button" class="btn-ghost btn-sm" data-goto="accounts" style="padding:2px 6px;font-size:11.5px;">管理 →</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-goto="accounts" style="padding:2px 6px;font-size:11.5px;">管理 →</button>
           </div>
           <div class="formula-value num">${formatMoney(metrics.totalFundsCents, {
             masked,
@@ -165,7 +165,7 @@ export function renderOverviewTab(container) {
         <div class="formula-item">
           <div class="formula-label">
             <span>− 负债总额</span>
-            <button type="button" class="btn-ghost btn-sm" data-goto="accounts" style="padding:2px 6px;font-size:11.5px;">管理 →</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-goto="accounts" style="padding:2px 6px;font-size:11.5px;">管理 →</button>
           </div>
           <div class="formula-value num ${
             metrics.totalDebtCents > 0 ? "text-loss" : ""
@@ -184,7 +184,7 @@ export function renderOverviewTab(container) {
         <div class="formula-item">
           <div class="formula-label">
             <span>+ 囤货总额（${modeLabel}）</span>
-            <button type="button" class="btn-ghost btn-sm" data-goto="stockpile" style="padding:2px 6px;font-size:11.5px;">切换/管理 →</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-goto="stockpile" style="padding:2px 6px;font-size:11.5px;">切换/管理 →</button>
           </div>
           <div class="formula-value num">${formatMoney(
             metrics.stockpileActiveValueCents,
@@ -232,7 +232,7 @@ export function renderOverviewTab(container) {
         <div class="card card-compact">
           <div style="display:flex;align-items:center;justify-content:space-between;">
             <span class="text-muted" style="font-size:12px;font-weight:500;">今日消费支出</span>
-            <button type="button" class="btn-ghost btn-sm" data-goto="expenses" style="padding:2px 6px;font-size:11.5px;">记一笔 →</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-goto="expenses" style="padding:2px 6px;font-size:11.5px;">记一笔 →</button>
           </div>
           <div class="metric-big num ${metrics.expenseTodayCents > 0 ? "text-loss" : ""}">
             ${
@@ -495,7 +495,7 @@ export function renderOverviewTab(container) {
                   : ""
               }
             </div>
-            <div class="table-wrap scroll-box">
+            <div class="table-wrap scroll-box desktop-table-only">
               <table class="clean-table table-compact">
                 <thead>
                   <tr>
@@ -590,6 +590,68 @@ export function renderOverviewTab(container) {
                     .join("")}
                 </tbody>
               </table>
+            </div>
+            <div class="mobile-card-list">
+              ${filteredSnapshots
+                .map(
+                  (s) => `
+                <div class="mobile-record-card">
+                  <div class="mobile-record-top">
+                    <div class="mobile-record-title-wrap">
+                      <span class="num mobile-record-title">${escapeHtml(s.snapshot_date)}</span>
+                      ${
+                        s.snapshot_date === today
+                          ? `<span class="pill pill-neutral" style="padding:1px 6px;font-size:10.5px;">今日</span>`
+                          : ""
+                      }
+                      ${
+                        s.note
+                          ? `<span class="text-subtle" style="font-size:11px;">${escapeHtml(s.note)}</span>`
+                          : ""
+                      }
+                    </div>
+                    <div class="mobile-record-amt-wrap">
+                      <div class="num mobile-record-amt">${formatMoney(s.net_worth_cents, { masked })}</div>
+                      ${
+                        s.net_worth_change_cents !== null
+                          ? `<div class="num ${pnlClass(s.net_worth_change_cents)}" style="font-size:11.5px;">${formatMoney(
+                              s.net_worth_change_cents,
+                              { masked, showSign: true }
+                            )}</div>`
+                          : ""
+                      }
+                    </div>
+                  </div>
+                  <div class="mobile-record-meta num">
+                    <span>资金 ${formatMoney(s.total_funds_cents, { masked })}</span>
+                    <span class="${s.total_debt_cents > 0 ? "text-loss" : ""}">负债 ${formatMoney(
+                      s.total_debt_cents,
+                      { masked }
+                    )}</span>
+                    <span>囤货 ${formatMoney(s.stockpile_value_cents, { masked })}</span>
+                  </div>
+                  <div class="mobile-record-foot">
+                    <div class="mobile-record-sub num">
+                      <span>盈亏 <strong class="${pnlClass(s.daily_investment_pnl_cents)}">${formatMoney(
+                        s.daily_investment_pnl_cents,
+                        { masked, showSign: true }
+                      )}</strong></span>
+                      ${
+                        Number(s.daily_expense_cents || 0) > 0
+                          ? `<span>消费 <strong class="text-loss">-${formatMoney(s.daily_expense_cents, {
+                              masked,
+                            })}</strong></span>`
+                          : ""
+                      }
+                    </div>
+                    <div class="mobile-record-actions">
+                      <button type="button" class="btn btn-secondary btn-sm" data-view-snapshot="${s.id}">明细</button>
+                      <button type="button" class="btn btn-danger-ghost btn-sm" data-del-snapshot="${s.id}" title="删除该日快照">${icons.trash}</button>
+                    </div>
+                  </div>
+                </div>`
+                )
+                .join("")}
             </div>
             ${
               filteredSnapshots.length > 6
