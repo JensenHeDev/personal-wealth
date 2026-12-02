@@ -1,6 +1,11 @@
 import { apiFetch, clearModalRequestKey, resetModalRequestKey } from "./api.js";
 import { renderNetWorthChart } from "./chart.js";
 import {
+  mountAssetFlowGraph,
+  mountMagneticDotField,
+  mountSpatialHeroCard,
+} from "./effects.js";
+import {
   COMMON_BANKS,
   CREDIT_CATEGORY_LABELS,
   EXPENSE_CATEGORY_LABELS,
@@ -42,10 +47,35 @@ const state = {
   woolFilterDate: "", // 空字符串表示查看全部日期，否则按 YYYY-MM-DD 过滤并展示当天结余
   expenseFilterMonth: "", // YYYY-MM，空字符串默认当前月
   expenseFilterDate: "", // YYYY-MM-DD，空字符串表示查看所选月份全部
+  chartRange: "30", // 14 | 30 | 90 | all
+  snapshotRange: "7", // 7 | 30 | all | month
+  snapshotMonth: "", // YYYY-MM，仅当 snapshotRange === "month" 时生效
+  snapshotPage: 1,
   dashboard: null,
 };
 
+const SNAPSHOT_PAGE_SIZE = 10;
+
 applyTheme(state.theme);
+
+let cleanupAuthField = null;
+let cleanupHeroSpatial = null;
+let cleanupFlowGraph = null;
+
+function cleanupViewEffects() {
+  if (cleanupAuthField) {
+    cleanupAuthField();
+    cleanupAuthField = null;
+  }
+  if (cleanupHeroSpatial) {
+    cleanupHeroSpatial();
+    cleanupHeroSpatial = null;
+  }
+  if (cleanupFlowGraph) {
+    cleanupFlowGraph();
+    cleanupFlowGraph = null;
+  }
+}
 
 function toggleTheme() {
   state.theme = state.theme === "dark" ? "light" : "dark";
@@ -186,11 +216,13 @@ function render() {
 
 /* ========================= 1. 登录与注册界面 ========================= */
 function renderAuth() {
+  cleanupViewEffects();
   const showSwitch = state.allowRegistration && state.hasAnyUser;
   const isReg = state.authMode === "register";
 
   appRoot.innerHTML = `
     <div class="auth-shell">
+      <canvas id="auth-dot-field" class="auth-dot-field" aria-hidden="true"></canvas>
       <button type="button" id="btn-toggle-theme-auth" class="btn btn-ghost auth-theme-toggle" title="${
         state.theme === "dark" ? "切换到白天模式" : "切换到黑夜模式"
       }">
@@ -255,6 +287,7 @@ function renderAuth() {
   `;
 
   document.getElementById("btn-toggle-theme-auth").addEventListener("click", toggleTheme);
+  cleanupAuthField = mountMagneticDotField(document.getElementById("auth-dot-field"));
 
   appRoot.querySelectorAll("[data-auth-mode]").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -297,6 +330,7 @@ function renderAuth() {
 
 /* ========================= 2. 主仪表盘框架 ========================= */
 function renderMainApp() {
+  cleanupViewEffects();
   const { user, today, metrics } = state.dashboard;
 
   appRoot.innerHTML = `
@@ -334,8 +368,12 @@ function renderMainApp() {
           }">
             ${state.theme === "dark" ? icons.sun : icons.moon}
           </button>
-          <button type="button" id="btn-toggle-mask" class="btn btn-ghost" title="${
-            state.masked ? "显示真实金额" : "隐藏全站金额（防窥屏）"
+          <button type="button" id="btn-toggle-mask" class="btn btn-ghost ${
+            state.masked ? "btn-mask-active" : ""
+          }" title="${
+            state.masked
+              ? "显示真实金额"
+              : "隐藏全站金额（防窥屏）"
           }">
             ${state.masked ? icons.eyeOff : icons.eye}
           </button>
@@ -430,10 +468,82 @@ function renderOverviewTab(container) {
 
   const reversedSnapshots = [...snapshots].reverse();
 
+  // 走势图按时间范围裁剪（按时间升序取最近 N 条）
+  const chartSnapshots =
+    state.chartRange === "all"
+      ? snapshots
+      : snapshots.slice(-Number(state.chartRange || 30));
+
+  // 快照明细：提取可用月份列表（降序）
+  const snapshotMonths = [];
+  const monthSet = new Set();
+  for (const s of reversedSnapshots) {
+    const ym = String(s.snapshot_date || "").slice(0, 7);
+    if (ym && !monthSet.has(ym)) {
+      monthSet.add(ym);
+      snapshotMonths.push(ym);
+    }
+  }
+
+  // 若选中的月份已不存在，回退到近 7 天
+  if (
+    state.snapshotRange === "month" &&
+    (!state.snapshotMonth || !monthSet.has(state.snapshotMonth))
+  ) {
+    state.snapshotRange = "7";
+    state.snapshotMonth = "";
+    state.snapshotPage = 1;
+  }
+
+  let filteredSnapshots = reversedSnapshots;
+  let snapshotRangeLabel = "全部记录";
+  if (state.snapshotRange === "7") {
+    filteredSnapshots = reversedSnapshots.slice(0, 7);
+    snapshotRangeLabel = "近 7 天";
+  } else if (state.snapshotRange === "30") {
+    filteredSnapshots = reversedSnapshots.slice(0, 30);
+    snapshotRangeLabel = "近 30 天";
+  } else if (state.snapshotRange === "month" && state.snapshotMonth) {
+    filteredSnapshots = reversedSnapshots.filter((s) =>
+      String(s.snapshot_date || "").startsWith(state.snapshotMonth)
+    );
+    snapshotRangeLabel = `${state.snapshotMonth} 月度`;
+  }
+
+  const totalFilteredSnapshots = filteredSnapshots.length;
+  const totalSnapshotPages = Math.max(
+    1,
+    Math.ceil(totalFilteredSnapshots / SNAPSHOT_PAGE_SIZE)
+  );
+  if (state.snapshotPage > totalSnapshotPages) {
+    state.snapshotPage = totalSnapshotPages;
+  }
+  if (state.snapshotPage < 1) {
+    state.snapshotPage = 1;
+  }
+  const pageStartIdx = (state.snapshotPage - 1) * SNAPSHOT_PAGE_SIZE;
+  const pagedSnapshots = filteredSnapshots.slice(
+    pageStartIdx,
+    pageStartIdx + SNAPSHOT_PAGE_SIZE
+  );
+  const rangeDeltaCents =
+    filteredSnapshots.length >= 2
+      ? filteredSnapshots[0].net_worth_cents -
+        filteredSnapshots[filteredSnapshots.length - 1].net_worth_cents
+      : null;
+
   container.innerHTML = `
-    <!-- Hero 净资产主卡 -->
-    <section class="card hero-card">
-      <div class="hero-top">
+    <!-- Hero 净资产主卡（VisionOS 三层空间景深） -->
+    <div class="spatial-hero-stage">
+      <section class="card hero-card spatial-hero" id="hero-spatial-card">
+        <div class="hero-spatial-sheen" aria-hidden="true"></div>
+        <div class="hero-spatial-orb ${
+          metrics.netWorthCents < 0 ? "is-loss" : ""
+        }" aria-hidden="true">
+          <div class="hero-spatial-orb-shadow"></div>
+          <div class="hero-spatial-orb-core"></div>
+        </div>
+        <div class="hero-top hero-layer-front">
         <div>
           <div class="hero-eyebrow">
             <span>当前净资产</span>
@@ -469,12 +579,12 @@ function renderOverviewTab(container) {
         </div>
       </div>
 
-      <div class="ratio-bar" title="资产结构：资金账户 ${fundsPct}% / 囤货 ${stockpilePct}%">
+      <div class="ratio-bar hero-layer-mid" title="资产结构：资金账户 ${fundsPct}% / 囤货 ${stockpilePct}%">
         <div class="ratio-seg-funds" style="width:${fundsPct}%"></div>
         <div class="ratio-seg-stockpile" style="width:${stockpilePct}%"></div>
       </div>
 
-      <div class="formula-strip">
+      <div class="formula-strip hero-layer-mid">
         <div class="formula-item">
           <div class="formula-label">
             <span>资金总额</span>
@@ -528,7 +638,8 @@ function renderOverviewTab(container) {
           </div>
         </div>
       </div>
-    </section>
+      </section>
+    </div>
 
     <!-- 独立流量指标（严格与净资产变化区分，避免重复计算或概念混淆） -->
     <div class="flow-section-label">
@@ -603,6 +714,122 @@ function renderOverviewTab(container) {
       </div>
     </section>
 
+    <!-- 资产结构与资金流向（弹性贝塞尔节点光流） -->
+    <section class="card flow-card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">资产结构与资金流向</h2>
+          <p class="card-subtitle">支持拖动任意节点自由排布，曲线保持切线顺滑；光点示意资产汇总与负债消费去向</p>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-reset-flow">
+          重置布局
+        </button>
+      </div>
+      <div class="flow-stage" id="asset-flow-stage">
+        <svg class="flow-svg" aria-hidden="true"></svg>
+
+        <div class="flow-node" data-node-id="invest">
+          <div class="flow-node-head">
+            <span class="flow-node-tag flow-tag-sky">投资账户</span>
+            <button type="button" class="flow-node-link" data-goto="accounts" title="前往资金与负债">→</button>
+          </div>
+          <div class="flow-node-val num">${formatMoney(
+            metrics.stockBalanceCents + metrics.fundBalanceCents,
+            { masked }
+          )}</div>
+          <div class="flow-node-meta num">今日盈亏 <span class="${pnlClass(
+            metrics.dailyInvestmentPnlCents
+          )}">${formatMoney(metrics.dailyInvestmentPnlCents, {
+            masked,
+            showSign: true,
+          })}</span></div>
+          <span class="flow-port flow-port-out" aria-hidden="true"></span>
+        </div>
+
+        <div class="flow-node" data-node-id="cash">
+          <div class="flow-node-head">
+            <span class="flow-node-tag flow-tag-sky">流动现金</span>
+            <button type="button" class="flow-node-link" data-goto="accounts" title="前往资金与负债">→</button>
+          </div>
+          <div class="flow-node-val num">${formatMoney(metrics.cashBalanceCents, {
+            masked,
+          })}</div>
+          <div class="flow-node-meta">储蓄卡 · 微信 · 余额宝</div>
+          <span class="flow-port flow-port-out" aria-hidden="true"></span>
+        </div>
+
+        <div class="flow-node" data-node-id="stockpile">
+          <div class="flow-node-head">
+            <span class="flow-node-tag flow-tag-gain">囤货资产</span>
+            <button type="button" class="flow-node-link" data-goto="stockpile" title="前往囤货估值">→</button>
+          </div>
+          <div class="flow-node-val num">${formatMoney(
+            metrics.stockpileActiveValueCents,
+            { masked }
+          )}</div>
+          <div class="flow-node-meta num">浮盈亏 <span class="${pnlClass(
+            metrics.stockpileUnrealizedPnlCents
+          )}">${formatMoney(metrics.stockpileUnrealizedPnlCents, {
+            masked,
+            showSign: true,
+          })}</span></div>
+          <span class="flow-port flow-port-out" aria-hidden="true"></span>
+        </div>
+
+        <div class="flow-node flow-node-hub" data-node-id="hub">
+          <span class="flow-port flow-port-in" aria-hidden="true"></span>
+          <div class="flow-node-head">
+            <span class="flow-node-tag flow-tag-hub">当前净资产枢纽</span>
+          </div>
+          <div class="flow-node-val flow-node-val-lg num ${
+            metrics.netWorthCents < 0 ? "text-loss" : ""
+          }">${formatMoney(metrics.netWorthCents, { masked })}</div>
+          <div class="flow-node-meta num">总正资产 ${formatMoney(
+            metrics.totalFundsCents + metrics.stockpileActiveValueCents,
+            { masked }
+          )}</div>
+          <span class="flow-port flow-port-out" aria-hidden="true"></span>
+        </div>
+
+        <div class="flow-node" data-node-id="debt">
+          <span class="flow-port flow-port-in" aria-hidden="true"></span>
+          <div class="flow-node-head">
+            <span class="flow-node-tag flow-tag-loss">信用负债</span>
+            <button type="button" class="flow-node-link" data-goto="accounts" title="前往负债管理">→</button>
+          </div>
+          <div class="flow-node-val num ${
+            metrics.totalDebtCents > 0 ? "text-loss" : ""
+          }">${
+            metrics.totalDebtCents > 0
+              ? "-" + formatMoney(metrics.totalDebtCents, { masked })
+              : formatMoney(0, { masked })
+          }</div>
+          <div class="flow-node-meta">从正资产中扣减</div>
+        </div>
+
+        <div class="flow-node" data-node-id="expense">
+          <span class="flow-port flow-port-in" aria-hidden="true"></span>
+          <div class="flow-node-head">
+            <span class="flow-node-tag flow-tag-loss">本月消费</span>
+            <button type="button" class="flow-node-link" data-goto="expenses" title="前往每日消费">→</button>
+          </div>
+          <div class="flow-node-val num ${
+            metrics.expenseMonthTotalCents > 0 ? "text-loss" : ""
+          }">${
+            metrics.expenseMonthTotalCents > 0
+              ? "-" + formatMoney(metrics.expenseMonthTotalCents, { masked })
+              : formatMoney(0, { masked })
+          }</div>
+          <div class="flow-node-meta num">羊毛落袋 <span class="${pnlClass(
+            metrics.woolTotalRealizedPnlCents
+          )}">${formatMoney(metrics.woolTotalRealizedPnlCents, {
+            masked,
+            showSign: true,
+          })}</span></div>
+        </div>
+      </div>
+    </section>
+
     <!-- 净资产走势图 -->
     <section class="card">
       <div class="card-header">
@@ -610,9 +837,25 @@ function renderOverviewTab(container) {
           <h2 class="card-title">每日净资产趋势</h2>
           <p class="card-subtitle">鼠标悬停数据点可查看当日快照详情与对应统计口径</p>
         </div>
-        <button type="button" class="btn btn-secondary btn-sm" id="btn-custom-snapshot">
-          ${icons.plus} 指定日期归档快照
-        </button>
+        <div class="header-controls">
+          <div class="segmented segmented-sm" role="group" aria-label="走势图时间范围">
+            <button type="button" class="segmented-btn ${
+              state.chartRange === "14" ? "active" : ""
+            }" data-chart-range="14">14天</button>
+            <button type="button" class="segmented-btn ${
+              state.chartRange === "30" ? "active" : ""
+            }" data-chart-range="30">30天</button>
+            <button type="button" class="segmented-btn ${
+              state.chartRange === "90" ? "active" : ""
+            }" data-chart-range="90">90天</button>
+            <button type="button" class="segmented-btn ${
+              state.chartRange === "all" ? "active" : ""
+            }" data-chart-range="all">全部</button>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-custom-snapshot">
+            ${icons.plus} 指定日期归档快照
+          </button>
+        </div>
       </div>
       <div id="chart-mount"></div>
     </section>
@@ -622,14 +865,65 @@ function renderOverviewTab(container) {
       <div class="card-header">
         <div>
           <h2 class="card-title">每日资产快照记录</h2>
-          <p class="card-subtitle">同日多次保存自动覆盖更新；每晚 23 点档系统将自动兜底归档当日快照（未当日更新的投资盈亏自动按 0 计）</p>
+          <p class="card-subtitle">同日多次保存自动覆盖更新；每晚 23 点档系统将自动兜底归档当日快照</p>
         </div>
+        ${
+          reversedSnapshots.length > 0
+            ? `<div class="header-controls">
+                <div class="segmented segmented-sm" role="group" aria-label="快照筛选范围">
+                  <button type="button" class="segmented-btn ${
+                    state.snapshotRange === "7" ? "active" : ""
+                  }" data-snapshot-range="7">近 7 天</button>
+                  <button type="button" class="segmented-btn ${
+                    state.snapshotRange === "30" ? "active" : ""
+                  }" data-snapshot-range="30">近 30 天</button>
+                  <button type="button" class="segmented-btn ${
+                    state.snapshotRange === "all" ? "active" : ""
+                  }" data-snapshot-range="all">全部</button>
+                </div>
+                ${
+                  snapshotMonths.length > 0
+                    ? `<select id="snapshot-month-select" class="input select-sm" aria-label="按月筛选快照">
+                        <option value="">按月筛选…</option>
+                        ${snapshotMonths
+                          .map(
+                            (m) =>
+                              `<option value="${escapeHtml(m)}" ${
+                                state.snapshotRange === "month" && state.snapshotMonth === m
+                                  ? "selected"
+                                  : ""
+                              }>${escapeHtml(m)}</option>`
+                          )
+                          .join("")}
+                      </select>`
+                    : ""
+                }
+              </div>`
+            : ""
+        }
       </div>
       ${
         reversedSnapshots.length === 0
           ? `<div class="empty-box">暂无快照记录。点击右上角「记录今日快照」生成你的第一条资产基准线。</div>`
-          : `<div class="table-wrap">
-              <table class="clean-table">
+          : `<div class="snapshot-summary-bar">
+              <span class="text-muted">当前视图：<strong style="color:var(--ink);">${escapeHtml(
+                snapshotRangeLabel
+              )}</strong> · 共 <span class="num">${totalFilteredSnapshots}</span> 条（总计 <span class="num">${
+                reversedSnapshots.length
+              }</span> 条）</span>
+              ${
+                rangeDeltaCents !== null
+                  ? `<span class="num text-muted">区间净值变化：<strong class="${pnlClass(
+                      rangeDeltaCents
+                    )}">${formatMoney(rangeDeltaCents, {
+                      masked,
+                      showSign: true,
+                    })}</strong></span>`
+                  : ""
+              }
+            </div>
+            <div class="table-wrap">
+              <table class="clean-table table-compact">
                 <thead>
                   <tr>
                     <th>日期</th>
@@ -645,7 +939,7 @@ function renderOverviewTab(container) {
                   </tr>
                 </thead>
                 <tbody>
-                  ${reversedSnapshots
+                  ${pagedSnapshots
                     .map(
                       (s) => `
                     <tr>
@@ -720,16 +1014,143 @@ function renderOverviewTab(container) {
                     .join("")}
                 </tbody>
               </table>
-            </div>`
+            </div>
+            ${
+              totalSnapshotPages > 1
+                ? `<div class="pagination-bar">
+                    <span class="text-subtle num">显示第 ${pageStartIdx + 1}–${Math.min(
+                      pageStartIdx + SNAPSHOT_PAGE_SIZE,
+                      totalFilteredSnapshots
+                    )} 条，共 ${totalFilteredSnapshots} 条</span>
+                    <div class="pagination-actions">
+                      <button type="button" class="btn btn-secondary btn-sm" id="btn-snap-prev" ${
+                        state.snapshotPage <= 1 ? "disabled" : ""
+                      }>上一页</button>
+                      <span class="pagination-indicator num">第 ${state.snapshotPage} / ${totalSnapshotPages} 页</span>
+                      <button type="button" class="btn btn-secondary btn-sm" id="btn-snap-next" ${
+                        state.snapshotPage >= totalSnapshotPages ? "disabled" : ""
+                      }>下一页</button>
+                    </div>
+                  </div>`
+                : ""
+            }`
       }
     </section>
   `;
 
   renderNetWorthChart(
     container.querySelector("#chart-mount"),
-    snapshots,
+    chartSnapshots,
     masked
   );
+
+  if (cleanupHeroSpatial) {
+    cleanupHeroSpatial();
+    cleanupHeroSpatial = null;
+  }
+  cleanupHeroSpatial = mountSpatialHeroCard(
+    container.querySelector("#hero-spatial-card")
+  );
+
+  if (cleanupFlowGraph) {
+    cleanupFlowGraph();
+    cleanupFlowGraph = null;
+  }
+  const flowController = mountAssetFlowGraph(
+    container.querySelector("#asset-flow-stage"),
+    [
+      {
+        from: "invest",
+        to: "hub",
+        tone: "sky",
+        active: metrics.stockBalanceCents + metrics.fundBalanceCents > 0,
+      },
+      {
+        from: "cash",
+        to: "hub",
+        tone: "sky",
+        active: metrics.cashBalanceCents > 0,
+      },
+      {
+        from: "stockpile",
+        to: "hub",
+        tone: "gain",
+        active: metrics.stockpileActiveValueCents > 0,
+      },
+      {
+        from: "hub",
+        to: "debt",
+        tone: "loss",
+        active: metrics.totalDebtCents > 0,
+      },
+      {
+        from: "hub",
+        to: "expense",
+        tone: "loss",
+        active: metrics.expenseMonthTotalCents > 0,
+      },
+    ]
+  );
+  cleanupFlowGraph = flowController.destroy;
+
+  const resetFlowBtn = container.querySelector("#btn-reset-flow");
+  if (resetFlowBtn) {
+    resetFlowBtn.addEventListener("click", () => {
+      flowController.resetLayout();
+    });
+  }
+
+  container.querySelectorAll("[data-chart-range]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.chartRange = btn.getAttribute("data-chart-range");
+      renderOverviewTab(container);
+    });
+  });
+
+  container.querySelectorAll("[data-snapshot-range]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.snapshotRange = btn.getAttribute("data-snapshot-range");
+      state.snapshotMonth = "";
+      state.snapshotPage = 1;
+      renderOverviewTab(container);
+    });
+  });
+
+  const monthSelect = container.querySelector("#snapshot-month-select");
+  if (monthSelect) {
+    monthSelect.addEventListener("change", () => {
+      const val = monthSelect.value;
+      if (val) {
+        state.snapshotRange = "month";
+        state.snapshotMonth = val;
+      } else {
+        state.snapshotRange = "7";
+        state.snapshotMonth = "";
+      }
+      state.snapshotPage = 1;
+      renderOverviewTab(container);
+    });
+  }
+
+  const prevBtn = container.querySelector("#btn-snap-prev");
+  if (prevBtn) {
+    prevBtn.addEventListener("click", () => {
+      if (state.snapshotPage > 1) {
+        state.snapshotPage -= 1;
+        renderOverviewTab(container);
+      }
+    });
+  }
+
+  const nextBtn = container.querySelector("#btn-snap-next");
+  if (nextBtn) {
+    nextBtn.addEventListener("click", () => {
+      if (state.snapshotPage < totalSnapshotPages) {
+        state.snapshotPage += 1;
+        renderOverviewTab(container);
+      }
+    });
+  }
 
   container.querySelector("#hero-toggle-mode").addEventListener("click", async () => {
     const nextMode = metrics.valuationMode === "cost" ? "market" : "cost";

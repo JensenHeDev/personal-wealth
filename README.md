@@ -27,7 +27,11 @@
    - `当日净资产 = 资金总额 − 负债总额 + 囤货估值（当前选定口径）`
    - `较前次变化 = 当日净资产 − 上一条历史快照净资产`
    - 独立展示「当日投资盈亏」、「今日消费支出」与「当日羊毛结余」，避免与净资产变化混淆。
+   - 净资产走势图支持 **14 天 / 30 天 / 90 天 / 全部** 时间跨度切换；历史快照明细支持 **近 7 天 / 近 30 天 / 按月筛选 / 全部** 及分页浏览，并自动计算所选区间净变化。
    - **自动兜底快照**：内置 Vercel Cron（`50 15 * * *` UTC，北京时间每晚 23 点档）与本地常驻 `23:50` 定时调度，自动为所有用户归档当日快照；若某投资账户当日未手动更新，自动快照将其当日盈亏按 `0` 记入，防止前一日盈亏跨日重复统计。
+8. **视觉与交互体验**
+   - 支持 **白天 / 黑夜双主题一键切换**（`localStorage` 持久化，默认跟随设置）。
+   - 内置轻量光学与空间交互动效：登录页磁力微点向量场、总资产 Hero 主卡悬停空间景深与悬浮光球视差、**资产结构与资金流向拓扑图**（3 次弹性贝塞尔节点光流，支持拖拽调整节点位置与一键重置），并自动尊重系统 `prefers-reduced-motion` 无障碍设置。
 
 ## 部署到 Vercel（免费在线方案）
 
@@ -66,9 +70,9 @@ npm start
 - 支持 **JSON 全量备份** 与 **UTF-8 BOM CSV 导出**（兼容 Excel 中文不乱码）。
 
 ### 3. 前端与可视化
-- **原生 HTML5 + 现代 CSS3（CSS Variables / Flexbox / Grid）**：手写设计系统，采用 `tabular-nums` 等宽财务数字排版、毛玻璃顶栏、柔和圆角卡片与克制的绿/红语义色（`public/index.html`、`public/styles.css`）。
+- **原生 HTML5 + 现代 CSS3（CSS Variables / Flexbox / Grid）**：手写设计系统，内置白天/黑夜双主题变量、采用 `tabular-nums` 等宽财务数字排版、毛玻璃顶栏、柔和圆角卡片与克制的绿/红语义色（`public/index.html`、`public/styles.css`）。
 - **原生 ES Modules（Vanilla JS）**：模块化拆分交互视图、表单弹窗、状态管理、API 请求封装及 HTML 转义防 XSS（`public/js/app.js`、`public/js/api.js`、`public/js/format.js`）。
-- **自研交互式 SVG 图表 & 内联 SVG 图标**：无外部 CDN 依赖，支持悬停查看每日净资产、差额与独立盈亏（`public/js/chart.js`、`public/js/icons.js`）。
+- **自研交互式可视化与动效引擎**：无外部 CDN 依赖，包含交互式 SVG 净资产趋势图与内联 SVG 图标（`public/js/chart.js`、`public/js/icons.js`），以及 Canvas 磁力微点向量场、Hero 空间景深控制器与弹性贝塞尔资产流向拓扑图（`public/js/effects.js`）。
 
 ### 4. 安全与隐私技术（`node:crypto`）
 - **密码存储**：`crypto.scryptSync` 加随机盐哈希 + `crypto.timingSafeEqual` 常量时间比对（`server/auth.mjs`）。
