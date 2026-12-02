@@ -110,26 +110,69 @@ export function openWoolModal(existing = null, defaultDate = "") {
     const fd = new FormData(e.target);
     const errEl = document.getElementById("modal-err");
     errEl.innerHTML = "";
+    const payload = {
+      id: existing?.id,
+      record_date: String(fd.get("record_date") || ""),
+      type: String(fd.get("type") || "other"),
+      item_name: String(fd.get("item_name") || "").trim(),
+      cost_yuan: String(fd.get("cost_yuan") || "0").trim(),
+      face_value_yuan: String(fd.get("face_value_yuan") || "0").trim(),
+      status: String(fd.get("status") || "pending"),
+      actual_income_yuan: String(fd.get("actual_income_yuan") || "0").trim(),
+      note: String(fd.get("note") || "").trim(),
+    };
+    if (!payload.item_name) {
+      errEl.innerHTML = `<div class="error-box">请填写项目或物品名称</div>`;
+      return;
+    }
+    const costCents = Math.max(0, parseYuanPreviewCents(payload.cost_yuan) ?? 0);
+    const faceCents = Math.max(0, parseYuanPreviewCents(payload.face_value_yuan) ?? 0);
+    const incCents = Math.max(0, parseYuanPreviewCents(payload.actual_income_yuan) ?? 0);
+    const pnlCents =
+      payload.status === "sold"
+        ? incCents - costCents
+        : payload.status === "expired"
+        ? -costCents
+        : 0;
+
+    const prevWools = state.dashboard?.woolRecords ? [...state.dashboard.woolRecords] : [];
+    if (state.dashboard?.woolRecords) {
+      const optRow = {
+        id: isEdit ? existing.id : -Date.now(),
+        record_date: payload.record_date,
+        type: payload.type,
+        item_name: payload.item_name,
+        cost_cents: costCents,
+        face_value_cents: faceCents,
+        status: payload.status,
+        actual_income_cents: incCents,
+        actual_pnl_cents: pnlCents,
+        note: payload.note,
+      };
+      state.dashboard.woolRecords = isEdit
+        ? prevWools.map((r) => (r.id === existing.id ? { ...r, ...optRow } : r))
+        : [optRow, ...prevWools];
+    }
+
+    closeModal();
+    showToast(isEdit ? "羊毛记录已更新" : "已添加羊毛记录");
+    if (state.activeTab === "wool") {
+      const tabEl = document.getElementById("tab-content");
+      if (tabEl) {
+        import("../views/wool.js").then(({ renderWoolTab }) => renderWoolTab(tabEl));
+      }
+    }
+
     try {
       await apiFetch("/api/wool-records", {
         method: isEdit ? "PUT" : "POST",
-        body: {
-          id: existing?.id,
-          record_date: fd.get("record_date"),
-          type: fd.get("type"),
-          item_name: fd.get("item_name"),
-          cost_yuan: fd.get("cost_yuan"),
-          face_value_yuan: fd.get("face_value_yuan"),
-          status: fd.get("status"),
-          actual_income_yuan: fd.get("actual_income_yuan"),
-          note: fd.get("note"),
-        },
+        body: payload,
       });
-      closeModal();
-      showToast(isEdit ? "羊毛记录已更新" : "已添加羊毛记录");
       await appActions.refreshDashboard();
     } catch (err) {
-      errEl.innerHTML = `<div class="error-box">${escapeHtml(err.message)}</div>`;
+      if (state.dashboard) state.dashboard.woolRecords = prevWools;
+      showToast(err.message, true);
+      await appActions.refreshDashboard();
     }
   });
 }
@@ -197,24 +240,61 @@ export function openStockpileModal(existing = null) {
     const fd = new FormData(e.target);
     const errEl = document.getElementById("modal-err");
     errEl.innerHTML = "";
+    const payload = {
+      id: existing?.id,
+      name: String(fd.get("name") || "").trim(),
+      quantity: fd.get("quantity"),
+      unit: String(fd.get("unit") || "件").trim() || "件",
+      cost_unit_price_yuan: String(fd.get("cost_unit_price_yuan") || "0").trim(),
+      current_unit_price_yuan: String(fd.get("current_unit_price_yuan") || "").trim(),
+      note: String(fd.get("note") || "").trim(),
+    };
+    if (!payload.name) {
+      errEl.innerHTML = `<div class="error-box">请填写物品名称</div>`;
+      return;
+    }
+    const qty = Number(payload.quantity);
+    const costCents = Math.max(0, parseYuanPreviewCents(payload.cost_unit_price_yuan) ?? 0);
+    const currCents =
+      payload.current_unit_price_yuan === ""
+        ? costCents
+        : Math.max(0, parseYuanPreviewCents(payload.current_unit_price_yuan) ?? costCents);
+
+    const prevItems = state.dashboard?.stockpileItems ? [...state.dashboard.stockpileItems] : [];
+    if (state.dashboard?.stockpileItems && Number.isFinite(qty) && qty >= 0) {
+      const optRow = {
+        id: isEdit ? existing.id : -Date.now(),
+        name: payload.name,
+        quantity: qty,
+        unit: payload.unit,
+        cost_unit_price_cents: costCents,
+        current_unit_price_cents: currCents,
+        note: payload.note,
+      };
+      state.dashboard.stockpileItems = isEdit
+        ? prevItems.map((r) => (r.id === existing.id ? { ...r, ...optRow } : r))
+        : [optRow, ...prevItems];
+    }
+
+    closeModal();
+    showToast(isEdit ? "囤货已更新" : "已添加囤货条目");
+    if (state.activeTab === "stockpile") {
+      const tabEl = document.getElementById("tab-content");
+      if (tabEl) {
+        import("../views/stockpile.js").then(({ renderStockpileTab }) => renderStockpileTab(tabEl));
+      }
+    }
+
     try {
       await apiFetch("/api/stockpile-items", {
         method: isEdit ? "PUT" : "POST",
-        body: {
-          id: existing?.id,
-          name: fd.get("name"),
-          quantity: fd.get("quantity"),
-          unit: fd.get("unit"),
-          cost_unit_price_yuan: fd.get("cost_unit_price_yuan"),
-          current_unit_price_yuan: fd.get("current_unit_price_yuan"),
-          note: fd.get("note"),
-        },
+        body: payload,
       });
-      closeModal();
-      showToast(isEdit ? "囤货已更新" : "已添加囤货条目");
       await appActions.refreshDashboard();
     } catch (err) {
-      errEl.innerHTML = `<div class="error-box">${escapeHtml(err.message)}</div>`;
+      if (state.dashboard) state.dashboard.stockpileItems = prevItems;
+      showToast(err.message, true);
+      await appActions.refreshDashboard();
     }
   });
 }
