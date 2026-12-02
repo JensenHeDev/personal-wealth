@@ -14,9 +14,9 @@ import { renderWoolTab } from "./views/wool.js";
 
 async function toggleValuationMode(mode) {
   try {
-    await apiFetch("/api/settings/valuation-mode", {
-      method: "PUT",
-      body: { mode },
+    await apiFetch("/api/settings", {
+      method: "PATCH",
+      body: { stockpile_valuation_mode: mode },
     });
     showToast(mode === "market" ? "已切换为「当前估值」口径" : "已切换为「成本价」口径");
     await refreshDashboard();

@@ -2935,6 +2935,20 @@ button,
     line-height: 1.25;
   }
 
+  .grid-3 .card-compact .pill,
+  .grid-4 .card-compact .pill {
+    white-space: nowrap;
+    flex-shrink: 0;
+    font-size: 10.5px;
+    padding: 1px 6px;
+  }
+
+  .grid-3 .card-compact > div:first-child,
+  .grid-4 .card-compact > div:first-child {
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+
   /* 7. 囤货对比条头部改为双行，避免长名称折成 3 行 */
   .bar-compare-head {
     flex-direction: column;
@@ -2968,7 +2982,7 @@ button,
 }
 
 @media (max-width: 560px) {
-  .brand-group > div {
+  .brand-group > div:not(.brand-mark) {
     display: none;
   }
 
