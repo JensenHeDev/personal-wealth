@@ -1,5 +1,6 @@
 import { apiFetch } from "../api.js";
 import { mountMagneticDotField } from "../effects.js";
+import { escapeHtml } from "../format.js";
 import { icons } from "../icons.js";
 import { appActions, cleanupViewEffects, setEffectCleanup, state, toggleTheme } from "../state.js";
 import { appRoot, bindSafeSubmit, showToast } from "../ui.js";
