@@ -2064,8 +2064,8 @@ button,
 /* 桌面大屏单屏工作台锁底对齐：4 个子页面下边距严格一致，列表框自动吃满剩余高度 */
 @media (min-width: 1121px) and (min-height: 760px) {
   .page-container.tab-fixed-viewport {
-    height: calc(100vh - 64px);
-    padding-bottom: 28px;
+    height: calc(100dvh - 68px);
+    padding-bottom: 24px;
     overflow: hidden;
   }
 
