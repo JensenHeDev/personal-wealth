@@ -308,7 +308,7 @@ export function renderAccountsTab(container) {
           )}" placeholder="搜名称/代码 (/)" />
         </div>
 
-        <div class="scroll-box-accounts" style="flex:1;">
+        <div class="scroll-box-accounts">
           ${fundGroupsHtml}
         </div>
         ${
@@ -358,7 +358,7 @@ export function renderAccountsTab(container) {
           </button>
         </div>
 
-        <div class="scroll-box-accounts" style="flex:1;">
+        <div class="scroll-box-accounts">
         <div style="font-size:12px;font-weight:600;color:var(--muted);margin-bottom:4px;">
           信用卡（填授权额度与云闪付剩余额度，自动计算欠款）
         </div>
