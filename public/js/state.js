@@ -36,7 +36,8 @@ export const state = {
   stockpileSearch: "",
   stockpilePage: 1,
   accountCategoryFilter: "all", // all | stock | fund | cash
-  accountsFundsExpanded: false,
+  accountsFundSearch: "",
+  accountsFundPage: 1,
   accountsCreditsExpanded: false,
   chartRange: "30", // 14 | 30 | 90 | all
   snapshotRange: "7", // 7 | 30 | all | month

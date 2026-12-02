@@ -3,7 +3,15 @@ import { CREDIT_CATEGORY_LABELS, FUND_CATEGORY_LABELS, escapeHtml, formatMoney, 
 import { icons } from "../icons.js";
 import { openCreditModal, openFundModal, openQuickCheckinModal } from "../modals/accounts.js";
 import { appActions, state } from "../state.js";
-import { bindSafeClick, confirmDialog, showToast } from "../ui.js";
+import {
+  bindImeSafeSearch,
+  bindPaginationEvents,
+  bindSafeClick,
+  confirmDialog,
+  paginateList,
+  renderPaginationHtml,
+  showToast,
+} from "../ui.js";
 
 export function renderAccountsTab(container) {
   const { fundAccounts, creditAccounts, metrics } = state.dashboard;
@@ -15,10 +23,15 @@ export function renderAccountsTab(container) {
     (f) => Number(f.auto_sync) === 1 && f.ticker && Number(f.shares) > 0
   ).length;
   const catFilter = state.accountCategoryFilter || "all";
+  const fundSearch = (state.accountsFundSearch || "").trim().toLowerCase();
   const filteredFunds = fundAccounts.filter((f) => {
-    if (catFilter === "stock") return f.category === "stock";
-    if (catFilter === "fund") return f.category === "fund";
-    if (catFilter === "cash") return f.category !== "stock" && f.category !== "fund";
+    if (catFilter === "stock" && f.category !== "stock") return false;
+    if (catFilter === "fund" && f.category !== "fund") return false;
+    if (catFilter === "cash" && (f.category === "stock" || f.category === "fund")) return false;
+    if (fundSearch) {
+      const hay = `${f.name || ""} ${f.ticker || ""} ${FUND_CATEGORY_LABELS[f.category] || ""}`.toLowerCase();
+      if (!hay.includes(fundSearch)) return false;
+    }
     return true;
   });
   const investTotalCents = metrics.stockBalanceCents + metrics.fundBalanceCents;
@@ -31,10 +44,9 @@ export function renderAccountsTab(container) {
       ? Math.min(100, Math.round((metrics.totalDebtCents / metrics.totalCreditLimitCents) * 100))
       : 0;
 
-  const visibleFunds =
-    !state.accountsFundsExpanded && filteredFunds.length > 8
-      ? filteredFunds.slice(0, 8)
-      : filteredFunds;
+  const fundPageMeta = paginateList(filteredFunds, state.accountsFundPage, 5);
+  state.accountsFundPage = fundPageMeta.page;
+  const visibleFunds = fundPageMeta.items;
   const visibleCreditCards =
     !state.accountsCreditsExpanded && creditCards.length > 6
       ? creditCards.slice(0, 6)
@@ -109,9 +121,9 @@ export function renderAccountsTab(container) {
       </div>
     </section>
 
-    <div class="grid-2" style="align-items:start;">
+    <div class="grid-2" style="align-items:stretch;">
       <!-- 左栏：理财与资金账户 -->
-      <section class="card">
+      <section class="card" style="display:flex;flex-direction:column;">
         <div class="card-header">
           <div>
             <h2 class="card-title">理财与资金账户</h2>
@@ -124,23 +136,28 @@ export function renderAccountsTab(container) {
           </button>
         </div>
 
-        <div class="filter-group" style="margin-bottom:14px;">
-          <button type="button" class="btn ${
-            catFilter === "all" ? "btn-primary" : "btn-secondary"
-          } btn-sm" data-acc-cat="all">全部 (${fundAccounts.length})</button>
-          <button type="button" class="btn ${
-            catFilter === "stock" ? "btn-primary" : "btn-secondary"
-          } btn-sm" data-acc-cat="stock">股票/ETF</button>
-          <button type="button" class="btn ${
-            catFilter === "fund" ? "btn-primary" : "btn-secondary"
-          } btn-sm" data-acc-cat="fund">公募基金</button>
-          <button type="button" class="btn ${
-            catFilter === "cash" ? "btn-primary" : "btn-secondary"
-          } btn-sm" data-acc-cat="cash">现金/储蓄</button>
+        <div class="filter-toolbar" style="margin-bottom:12px;">
+          <div class="filter-group">
+            <button type="button" class="btn ${
+              catFilter === "all" ? "btn-primary" : "btn-secondary"
+            } btn-sm" data-acc-cat="all">全部 (${fundAccounts.length})</button>
+            <button type="button" class="btn ${
+              catFilter === "stock" ? "btn-primary" : "btn-secondary"
+            } btn-sm" data-acc-cat="stock">股票/ETF</button>
+            <button type="button" class="btn ${
+              catFilter === "fund" ? "btn-primary" : "btn-secondary"
+            } btn-sm" data-acc-cat="fund">公募基金</button>
+            <button type="button" class="btn ${
+              catFilter === "cash" ? "btn-primary" : "btn-secondary"
+            } btn-sm" data-acc-cat="cash">现金/储蓄</button>
+          </div>
+          <input type="search" id="acc-fund-search" data-search-input class="input input-sm" style="width:146px;" value="${escapeHtml(
+            state.accountsFundSearch || ""
+          )}" placeholder="搜名称/代码 (/)" />
         </div>
 
-        <div class="account-list">
-          ${visibleFunds
+        <div class="account-list" style="flex:1;">
+          ${visibleFunds.length === 0 ? `<div class="empty-box" style="padding:24px;">未找到匹配的资金/理财账户</div>` : visibleFunds
             .map((f) => {
               const hasPnl = f.category === "stock" || f.category === "fund";
               const isAuto = hasPnl && Number(f.auto_sync) === 1 && f.ticker;
@@ -216,19 +233,7 @@ export function renderAccountsTab(container) {
             })
             .join("")}
         </div>
-        ${
-          filteredFunds.length > 8
-            ? `<div style="margin-top:12px;text-align:center;">
-                <button type="button" class="btn btn-secondary btn-sm" id="btn-toggle-funds-expand">
-                  ${
-                    state.accountsFundsExpanded
-                      ? "收起列表"
-                      : `展开全部 ${filteredFunds.length} 个账户（还有 ${filteredFunds.length - 8} 个）`
-                  }
-                </button>
-              </div>`
-            : ""
-        }
+        ${renderPaginationHtml(fundPageMeta, "acc-fund")}
       </section>
 
       <!-- 右栏：信用付 / 负债 -->
@@ -417,13 +422,22 @@ export function renderAccountsTab(container) {
     });
   }
 
-  const toggleFundsBtn = container.querySelector("#btn-toggle-funds-expand");
-  if (toggleFundsBtn) {
-    toggleFundsBtn.addEventListener("click", () => {
-      state.accountsFundsExpanded = !state.accountsFundsExpanded;
-      renderAccountsTab(container);
-    });
-  }
+  bindPaginationEvents(container, "acc-fund", fundPageMeta, (nextPage) => {
+    state.accountsFundPage = nextPage;
+    renderAccountsTab(container);
+  });
+
+  bindImeSafeSearch(container.querySelector("#acc-fund-search"), (val, pos) => {
+    state.accountsFundSearch = val;
+    state.accountsFundPage = 1;
+    renderAccountsTab(container);
+    const nextInput = container.querySelector("#acc-fund-search");
+    if (nextInput) {
+      nextInput.focus();
+      if (pos !== null) nextInput.setSelectionRange(pos, pos);
+    }
+  });
+
   const toggleCreditsBtn = container.querySelector("#btn-toggle-credits-expand");
   if (toggleCreditsBtn) {
     toggleCreditsBtn.addEventListener("click", () => {
@@ -435,6 +449,7 @@ export function renderAccountsTab(container) {
   container.querySelectorAll("[data-acc-cat]").forEach((btn) => {
     btn.addEventListener("click", () => {
       state.accountCategoryFilter = btn.getAttribute("data-acc-cat") || "all";
+      state.accountsFundPage = 1;
       renderAccountsTab(container);
     });
   });
