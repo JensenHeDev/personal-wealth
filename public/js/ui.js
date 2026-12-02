@@ -137,9 +137,9 @@ export function confirmDialog({
       activeConfirmClose = null;
       window.removeEventListener("keydown", onKey, true);
       bg.classList.add("is-closing");
+      resolve(result);
       setTimeout(() => {
         host.remove();
-        resolve(result);
       }, 115);
     }
 

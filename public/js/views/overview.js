@@ -765,11 +765,16 @@ export function renderOverviewTab(container) {
         confirmText: "确认删除",
       });
       if (!ok) return;
+      const prevSnaps = state.dashboard.snapshots;
+      state.dashboard.snapshots = prevSnaps.filter((x) => String(x.id) !== String(id));
+      renderOverviewTab(container);
+      showToast("快照已删除");
       try {
         await apiFetch(`/api/snapshots?id=${id}`, { method: "DELETE" });
-        showToast("快照已删除");
         await appActions.refreshDashboard();
       } catch (err) {
+        state.dashboard.snapshots = prevSnaps;
+        renderOverviewTab(container);
         showToast(err.message, true);
       }
     });

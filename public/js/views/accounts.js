@@ -463,11 +463,16 @@ export function renderAccountsTab(container) {
         confirmText: "确认删除",
       });
       if (!ok) return;
+      const prevFunds = state.dashboard.fundAccounts;
+      state.dashboard.fundAccounts = prevFunds.filter((x) => String(x.id) !== String(id));
+      renderAccountsTab(container);
+      showToast("资金账户已删除");
       try {
         await apiFetch(`/api/fund-accounts?id=${id}`, { method: "DELETE" });
-        showToast("资金账户已删除");
         await appActions.refreshDashboard();
       } catch (err) {
+        state.dashboard.fundAccounts = prevFunds;
+        renderAccountsTab(container);
         showToast(err.message, true);
       }
     });
@@ -493,11 +498,16 @@ export function renderAccountsTab(container) {
         confirmText: "确认删除",
       });
       if (!ok) return;
+      const prevCredits = state.dashboard.creditAccounts;
+      state.dashboard.creditAccounts = prevCredits.filter((x) => String(x.id) !== String(id));
+      renderAccountsTab(container);
+      showToast("信用账户已删除");
       try {
         await apiFetch(`/api/credit-accounts?id=${id}`, { method: "DELETE" });
-        showToast("信用账户已删除");
         await appActions.refreshDashboard();
       } catch (err) {
+        state.dashboard.creditAccounts = prevCredits;
+        renderAccountsTab(container);
         showToast(err.message, true);
       }
     });

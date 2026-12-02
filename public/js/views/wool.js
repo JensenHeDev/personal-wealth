@@ -377,11 +377,16 @@ export function renderWoolTab(container) {
         confirmText: "确认删除",
       });
       if (!ok) return;
+      const prevWools = state.dashboard.woolRecords;
+      state.dashboard.woolRecords = prevWools.filter((x) => String(x.id) !== String(id));
+      renderWoolTab(container);
+      showToast("记录已删除");
       try {
         await apiFetch(`/api/wool-records?id=${id}`, { method: "DELETE" });
-        showToast("记录已删除");
         await appActions.refreshDashboard();
       } catch (err) {
+        state.dashboard.woolRecords = prevWools;
+        renderWoolTab(container);
         showToast(err.message, true);
       }
     });

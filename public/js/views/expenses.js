@@ -435,11 +435,16 @@ export function renderExpensesTab(container) {
         confirmText: "确认删除",
       });
       if (!ok) return;
+      const prevExpenses = state.dashboard.expenseRecords;
+      state.dashboard.expenseRecords = prevExpenses.filter((x) => String(x.id) !== String(id));
+      renderExpensesTab(container);
+      showToast("消费记录已删除");
       try {
         await apiFetch(`/api/expenses?id=${id}`, { method: "DELETE" });
-        showToast("消费记录已删除");
         await appActions.refreshDashboard();
       } catch (err) {
+        state.dashboard.expenseRecords = prevExpenses;
+        renderExpensesTab(container);
         showToast(err.message, true);
       }
     });

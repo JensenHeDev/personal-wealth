@@ -281,11 +281,16 @@ export function renderStockpileTab(container) {
         confirmText: "确认删除",
       });
       if (!ok) return;
+      const prevStock = state.dashboard.stockpileItems;
+      state.dashboard.stockpileItems = prevStock.filter((x) => String(x.id) !== String(id));
+      renderStockpileTab(container);
+      showToast("囤货条目已删除");
       try {
         await apiFetch(`/api/stockpile-items?id=${id}`, { method: "DELETE" });
-        showToast("囤货条目已删除");
         await appActions.refreshDashboard();
       } catch (err) {
+        state.dashboard.stockpileItems = prevStock;
+        renderStockpileTab(container);
         showToast(err.message, true);
       }
     });
