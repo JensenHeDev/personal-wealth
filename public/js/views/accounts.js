@@ -163,17 +163,24 @@ export function renderAccountsTab(container) {
     },
   ].filter((g) => g.items.length > 0);
 
+  const showGrouped = catFilter === "all" && !fundSearch && groupDefs.length > 1;
+  const flatSortedFunds = [...visibleFunds].sort(
+    (a, b) => Number(b.balance_cents) - Number(a.balance_cents)
+  );
+  const flatSumBal = flatSortedFunds.reduce((acc, x) => acc + Number(x.balance_cents || 0), 0);
+  const flatSumPnl = flatSortedFunds.reduce((acc, x) => acc + Number(x.daily_pnl_cents || 0), 0);
+  const flatHasPnl = catFilter === "stock" || catFilter === "fund";
+
   const fundGroupsHtml =
     visibleFunds.length === 0
       ? `<div class="empty-box" style="padding:24px;">未找到匹配的资金/理财账户</div>`
+      : !showGrouped
+      ? `<div class="account-list">${flatSortedFunds.map(renderFundRow).join("")}</div>`
       : groupDefs
           .map((g) => {
             const sumBal = g.items.reduce((acc, x) => acc + Number(x.balance_cents || 0), 0);
             const sumPnl = g.items.reduce((acc, x) => acc + Number(x.daily_pnl_cents || 0), 0);
-            const collapsed =
-              !fundSearch &&
-              catFilter === "all" &&
-              Boolean(state.collapsedAccountGroups?.[g.key]);
+            const collapsed = Boolean(state.collapsedAccountGroups?.[g.key]);
             return `
               <div class="acc-group ${collapsed ? "is-collapsed" : ""}">
                 <button type="button" class="acc-group-head" data-toggle-group="${g.key}" aria-expanded="${
@@ -305,8 +312,24 @@ export function renderAccountsTab(container) {
           ${fundGroupsHtml}
         </div>
         ${
-          filteredFunds.length > 5
-            ? `<div class="scroll-hint num"><span>共 ${filteredFunds.length} 个账户</span><span>框内上下滑动查看全部</span></div>`
+          filteredFunds.length > 0
+            ? `<div class="scroll-hint num">
+                <span>${
+                  !showGrouped
+                    ? `小计 <strong style="color:var(--ink-secondary);">${formatMoney(flatSumBal, {
+                        masked,
+                      })}</strong>${
+                        flatHasPnl
+                          ? ` · 当日 <strong class="${pnlClass(flatSumPnl)}">${formatMoney(
+                              flatSumPnl,
+                              { masked, showSign: true }
+                            )}</strong>`
+                          : ""
+                      }`
+                    : `共 ${filteredFunds.length} 个账户`
+                }</span>
+                <span>${filteredFunds.length > 5 ? "框内上下滑动查看全部" : ""}</span>
+              </div>`
             : ""
         }
       </section>
