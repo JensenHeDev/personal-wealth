@@ -2095,3 +2095,55 @@ button,
   align-items: center;
   justify-content: space-between;
 }
+
+.acc-group {
+  margin-bottom: 10px;
+}
+
+.acc-group:last-child {
+  margin-bottom: 0;
+}
+
+.acc-group-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 10px;
+  margin-bottom: 4px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--ink-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition: background 150ms ease, border-color 150ms ease;
+}
+
+.acc-group-head:hover {
+  background: var(--surface-muted);
+  border-color: var(--border-strong);
+}
+
+.acc-group-caret {
+  display: inline-block;
+  width: 12px;
+  text-align: center;
+  transition: transform 160ms ease;
+  color: var(--muted);
+}
+
+.acc-group.is-collapsed .acc-group-caret {
+  transform: rotate(-90deg);
+}
+
+.acc-name-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 240px;
+}

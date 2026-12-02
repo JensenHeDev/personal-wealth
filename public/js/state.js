@@ -38,6 +38,7 @@ export const state = {
   accountCategoryFilter: "all", // all | stock | fund | cash
   accountsFundSearch: "",
   accountsFundPage: 1,
+  collapsedAccountGroups: {},
   accountsCreditsExpanded: false,
   chartRange: "30", // 14 | 30 | 90 | all
   snapshotRange: "7", // 7 | 30 | all | month

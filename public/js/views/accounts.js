@@ -47,6 +47,10 @@ export function renderAccountsTab(container) {
   const visibleFunds = filteredFunds;
   const visibleCreditCards = creditCards;
 
+  const stockCount = fundAccounts.filter((f) => f.category === "stock").length;
+  const fundCount = fundAccounts.filter((f) => f.category === "fund").length;
+  const cashCount = fundAccounts.filter((f) => f.category !== "stock" && f.category !== "fund").length;
+
   const QUOTE_SOURCE_LABELS = {
     tencent: "腾讯行情",
     sina: "新浪备源",
@@ -55,6 +59,152 @@ export function renderAccountsTab(container) {
     pingzhongdata: "天天基金净值",
     sina_fund: "新浪基金备源",
   };
+
+  function renderFundRow(f) {
+    const hasPnl = f.category === "stock" || f.category === "fund";
+    const isAuto = hasPnl && Number(f.auto_sync) === 1 && f.ticker;
+    const nav = Number(f.quote_nav_micros || 0) / 10000;
+    const chgPct = Number(f.quote_change_pct || 0);
+    const pctCls = chgPct > 0 ? "up" : chgPct < 0 ? "down" : "flat";
+    const srcLabel = QUOTE_SOURCE_LABELS[f.quote_source] || f.quote_source || "";
+    return `
+      <div class="account-row">
+        <div class="account-main" style="min-width:0;">
+          <div class="account-name" style="flex-wrap:nowrap;">
+            <span class="acc-name-text" title="${escapeHtml(f.name)}">${escapeHtml(f.name)}</span>
+            ${
+              isAuto
+                ? `<span class="ticker-badge num" style="flex-shrink:0;">${escapeHtml(
+                    f.ticker.toUpperCase()
+                  )}</span>`
+                : `<span class="pill pill-neutral" style="padding:1px 8px;font-size:11px;flex-shrink:0;">
+                    ${escapeHtml(FUND_CATEGORY_LABELS[f.category] || f.category)}
+                  </span>`
+            }
+          </div>
+          ${
+            isAuto
+              ? `<div class="quote-meta num">
+                  <span>持仓 ${Number(f.shares)} ${f.category === "fund" ? "份" : "股"}</span>
+                  ${
+                    nav > 0
+                      ? `<span>${f.category === "fund" ? "净值" : "现价"} ${nav.toFixed(
+                          f.category === "fund" ? 4 : 2
+                        )}</span>`
+                      : ""
+                  }
+                  ${
+                    nav > 0
+                      ? `<span class="quote-pct-chip ${pctCls}">${
+                          chgPct > 0 ? "+" : ""
+                        }${chgPct.toFixed(2)}%</span>`
+                      : ""
+                  }
+                  ${srcLabel ? `<span>${escapeHtml(srcLabel)}</span>` : ""}
+                </div>`
+              : `<div class="account-sub num">更新于 ${escapeHtml(
+                  (f.updated_at || "").slice(0, 16)
+                )}</div>`
+          }
+        </div>
+        <div class="account-right">
+          <div>
+            <div class="account-amount num">${formatMoney(f.balance_cents, {
+              masked,
+            })}</div>
+            ${
+              hasPnl
+                ? `<div class="account-pnl num ${pnlClass(f.daily_pnl_cents)}">
+                    当日 ${formatMoney(f.daily_pnl_cents, { masked, showSign: true })}
+                  </div>`
+                : `<div class="account-pnl text-subtle">现金类账户</div>`
+            }
+          </div>
+          <div style="display:flex;gap:2px;">
+            <button type="button" class="btn btn-ghost btn-sm" data-edit-fund="${
+              f.id
+            }" title="修改余额与名称">${icons.edit}</button>
+            <button type="button" class="btn btn-danger-ghost btn-sm" data-del-fund="${
+              f.id
+            }" title="删除账户">${icons.trash}</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  const groupDefs = [
+    {
+      key: "stock",
+      title: "股票 / 场内 ETF",
+      unit: "只",
+      hasPnl: true,
+      items: visibleFunds
+        .filter((f) => f.category === "stock")
+        .sort((a, b) => Number(b.balance_cents) - Number(a.balance_cents)),
+    },
+    {
+      key: "fund",
+      title: "支付宝 / 公募基金",
+      unit: "只",
+      hasPnl: true,
+      items: visibleFunds
+        .filter((f) => f.category === "fund")
+        .sort((a, b) => Number(b.balance_cents) - Number(a.balance_cents)),
+    },
+    {
+      key: "cash",
+      title: "现金 / 储蓄卡",
+      unit: "个",
+      hasPnl: false,
+      items: visibleFunds
+        .filter((f) => f.category !== "stock" && f.category !== "fund")
+        .sort((a, b) => Number(b.balance_cents) - Number(a.balance_cents)),
+    },
+  ].filter((g) => g.items.length > 0);
+
+  const fundGroupsHtml =
+    visibleFunds.length === 0
+      ? `<div class="empty-box" style="padding:24px;">未找到匹配的资金/理财账户</div>`
+      : groupDefs
+          .map((g) => {
+            const sumBal = g.items.reduce((acc, x) => acc + Number(x.balance_cents || 0), 0);
+            const sumPnl = g.items.reduce((acc, x) => acc + Number(x.daily_pnl_cents || 0), 0);
+            const collapsed =
+              !fundSearch &&
+              catFilter === "all" &&
+              Boolean(state.collapsedAccountGroups?.[g.key]);
+            return `
+              <div class="acc-group ${collapsed ? "is-collapsed" : ""}">
+                <button type="button" class="acc-group-head" data-toggle-group="${g.key}" aria-expanded="${
+                  collapsed ? "false" : "true"
+                }">
+                  <span style="display:inline-flex;align-items:center;gap:6px;">
+                    <span class="acc-group-caret">▾</span>
+                    <span>${g.title}</span>
+                    <span class="text-subtle num" style="font-weight:500;">(${g.items.length}${g.unit})</span>
+                  </span>
+                  <span class="num" style="display:inline-flex;align-items:center;gap:10px;">
+                    <span style="color:var(--ink);">${formatMoney(sumBal, { masked })}</span>
+                    ${
+                      g.hasPnl
+                        ? `<span class="${pnlClass(sumPnl)}" style="font-size:11.5px;">${formatMoney(
+                            sumPnl,
+                            { masked, showSign: true }
+                          )}</span>`
+                        : ""
+                    }
+                  </span>
+                </button>
+                ${
+                  collapsed
+                    ? ""
+                    : `<div class="account-list">${g.items.map(renderFundRow).join("")}</div>`
+                }
+              </div>
+            `;
+          })
+          .join("");
 
   container.innerHTML = `
     <div class="notice-banner">
@@ -138,95 +288,21 @@ export function renderAccountsTab(container) {
             } btn-sm" data-acc-cat="all">全部 (${fundAccounts.length})</button>
             <button type="button" class="btn ${
               catFilter === "stock" ? "btn-primary" : "btn-secondary"
-            } btn-sm" data-acc-cat="stock">股票/ETF</button>
+            } btn-sm" data-acc-cat="stock">股票/ETF (${stockCount})</button>
             <button type="button" class="btn ${
               catFilter === "fund" ? "btn-primary" : "btn-secondary"
-            } btn-sm" data-acc-cat="fund">公募基金</button>
+            } btn-sm" data-acc-cat="fund">公募基金 (${fundCount})</button>
             <button type="button" class="btn ${
               catFilter === "cash" ? "btn-primary" : "btn-secondary"
-            } btn-sm" data-acc-cat="cash">现金/储蓄</button>
+            } btn-sm" data-acc-cat="cash">现金/储蓄 (${cashCount})</button>
           </div>
           <input type="search" id="acc-fund-search" data-search-input class="input input-sm" style="width:146px;" value="${escapeHtml(
             state.accountsFundSearch || ""
           )}" placeholder="搜名称/代码 (/)" />
         </div>
 
-        <div class="account-list scroll-box-accounts" style="flex:1;">
-          ${visibleFunds.length === 0 ? `<div class="empty-box" style="padding:24px;">未找到匹配的资金/理财账户</div>` : visibleFunds
-            .map((f) => {
-              const hasPnl = f.category === "stock" || f.category === "fund";
-              const isAuto = hasPnl && Number(f.auto_sync) === 1 && f.ticker;
-              const nav = Number(f.quote_nav_micros || 0) / 10000;
-              const chgPct = Number(f.quote_change_pct || 0);
-              const pctCls = chgPct > 0 ? "up" : chgPct < 0 ? "down" : "flat";
-              const srcLabel = QUOTE_SOURCE_LABELS[f.quote_source] || f.quote_source || "";
-              return `
-                <div class="account-row">
-                  <div class="account-main">
-                    <div class="account-name">
-                      <span>${escapeHtml(f.name)}</span>
-                      <span class="pill pill-neutral" style="padding:1px 8px;font-size:11px;">
-                        ${escapeHtml(FUND_CATEGORY_LABELS[f.category] || f.category)}
-                      </span>
-                      ${
-                        isAuto
-                          ? `<span class="ticker-badge num">${escapeHtml(
-                              f.ticker.toUpperCase()
-                            )}</span>`
-                          : ""
-                      }
-                    </div>
-                    ${
-                      isAuto
-                        ? `<div class="quote-meta num">
-                            <span>持仓 ${Number(f.shares)} ${f.category === "fund" ? "份" : "股"}</span>
-                            ${
-                              nav > 0
-                                ? `<span>${f.category === "fund" ? "净值" : "现价"} ${nav.toFixed(
-                                    f.category === "fund" ? 4 : 2
-                                  )}</span>`
-                                : ""
-                            }
-                            ${
-                              nav > 0
-                                ? `<span class="quote-pct-chip ${pctCls}">${
-                                    chgPct > 0 ? "+" : ""
-                                  }${chgPct.toFixed(2)}%</span>`
-                                : ""
-                            }
-                            ${srcLabel ? `<span>${escapeHtml(srcLabel)}</span>` : ""}
-                          </div>`
-                        : `<div class="account-sub num">更新于 ${escapeHtml(
-                            (f.updated_at || "").slice(0, 16)
-                          )}</div>`
-                    }
-                  </div>
-                  <div class="account-right">
-                    <div>
-                      <div class="account-amount num">${formatMoney(f.balance_cents, {
-                        masked,
-                      })}</div>
-                      ${
-                        hasPnl
-                          ? `<div class="account-pnl num ${pnlClass(f.daily_pnl_cents)}">
-                              当日 ${formatMoney(f.daily_pnl_cents, { masked, showSign: true })}
-                            </div>`
-                          : `<div class="account-pnl text-subtle">现金类账户</div>`
-                      }
-                    </div>
-                    <div style="display:flex;gap:2px;">
-                      <button type="button" class="btn btn-ghost btn-sm" data-edit-fund="${
-                        f.id
-                      }" title="修改余额与名称">${icons.edit}</button>
-                      <button type="button" class="btn btn-danger-ghost btn-sm" data-del-fund="${
-                        f.id
-                      }" title="删除账户">${icons.trash}</button>
-                    </div>
-                  </div>
-                </div>
-              `;
-            })
-            .join("")}
+        <div class="scroll-box-accounts" style="flex:1;">
+          ${fundGroupsHtml}
         </div>
         ${
           filteredFunds.length > 5
@@ -418,6 +494,15 @@ export function renderAccountsTab(container) {
       nextInput.focus();
       if (pos !== null) nextInput.setSelectionRange(pos, pos);
     }
+  });
+
+  container.querySelectorAll("[data-toggle-group]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const key = btn.getAttribute("data-toggle-group");
+      if (!state.collapsedAccountGroups) state.collapsedAccountGroups = {};
+      state.collapsedAccountGroups[key] = !state.collapsedAccountGroups[key];
+      renderAccountsTab(container);
+    });
   });
 
   container.querySelectorAll("[data-acc-cat]").forEach((btn) => {
