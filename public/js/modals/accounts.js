@@ -1,0 +1,659 @@
+import { apiFetch } from "../api.js";
+import {
+  COMMON_BANKS,
+  CREDIT_CATEGORY_LABELS,
+  FUND_CATEGORY_LABELS,
+  OTHER_CREDIT_PLATFORMS,
+  centsToInputYuan,
+  escapeHtml,
+  formatMoney,
+  parseYuanPreviewCents,
+} from "../format.js";
+import { icons } from "../icons.js";
+import { appActions, state } from "../state.js";
+import { bindModalDismiss, bindSafeSubmit, closeModal, modalRoot, showToast } from "../ui.js";
+
+export function openQuickCheckinModal() {
+  const { fundAccounts, creditAccounts } = state.dashboard;
+
+  modalRoot.innerHTML = `
+    <div class="modal-backdrop" id="modal-bg">
+      <div class="modal-panel wide">
+        <div class="modal-header">
+          <h3 class="modal-title">每日快速盘点</h3>
+          <button type="button" class="btn btn-ghost btn-sm" id="modal-close">${icons.close}</button>
+        </div>
+        <form id="quick-form">
+          <div style="font-size:12px;font-weight:600;color:var(--muted);margin-bottom:8px;">
+            资金与理财账户（单位：元）
+          </div>
+          <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:18px;">
+            ${fundAccounts
+              .map((f) => {
+                const hasPnl = f.category === "stock" || f.category === "fund";
+                return `
+                  <div style="display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:10px;align-items:center;">
+                    <div style="font-size:13px;font-weight:500;">
+                      ${escapeHtml(f.name)}
+                      <span class="text-subtle" style="font-size:11.5px;font-weight:400;">(${escapeHtml(
+                        FUND_CATEGORY_LABELS[f.category]
+                      )})</span>
+                    </div>
+                    <div>
+                      <input class="input input-sm num" data-qfund-bal="${
+                        f.id
+                      }" value="${centsToInputYuan(f.balance_cents)}" placeholder="当前余额" />
+                    </div>
+                    <div>
+                      ${
+                        hasPnl
+                          ? `<input class="input input-sm num" data-qfund-pnl="${
+                              f.id
+                            }" value="${centsToInputYuan(
+                              f.daily_pnl_cents
+                            )}" placeholder="当日盈亏(可正负)" />`
+                          : `<span class="text-subtle" style="font-size:12px;padding-left:6px;">无当日盈亏</span>`
+                      }
+                    </div>
+                  </div>
+                `;
+              })
+              .join("")}
+          </div>
+
+          <div style="font-size:12px;font-weight:600;color:var(--muted);margin-bottom:8px;">
+            信用付 / 负债（信用卡填云闪付剩余额度，花呗/白条填当前欠款 · 单位：元）
+          </div>
+          <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:16px;">
+            ${creditAccounts
+              .map((c) => {
+                const isCard = c.category === "credit_card";
+                return `
+                <div style="display:grid;grid-template-columns:1.25fr 0.95fr 1.1fr;gap:10px;align-items:center;">
+                  <div style="font-size:13px;font-weight:500;">
+                    ${escapeHtml(c.bank_or_platform)}
+                    ${
+                      c.card_alias && c.card_alias !== c.bank_or_platform
+                        ? `<span class="text-subtle" style="font-size:11.5px;font-weight:400;">· ${escapeHtml(
+                            c.card_alias
+                          )}</span>`
+                        : ""
+                    }
+                    <span class="pill pill-neutral" style="padding:1px 6px;font-size:10.5px;margin-left:4px;">
+                      ${isCard ? "填剩余额度" : "填欠款"}
+                    </span>
+                  </div>
+                  <div>
+                    ${
+                      isCard
+                        ? `<input class="input input-sm num" data-qcredit-rem="${
+                            c.id
+                          }" data-qcredit-limit="${
+                            c.credit_limit_cents
+                          }" value="${centsToInputYuan(
+                            c.remaining_limit_cents
+                          )}" placeholder="剩余可用额度" />`
+                        : `<input class="input input-sm num" data-qcredit-debt="${
+                            c.id
+                          }" value="${centsToInputYuan(
+                            c.current_debt_cents
+                          )}" placeholder="当前欠款" />`
+                    }
+                  </div>
+                  <div class="text-subtle num" style="font-size:12px;padding-left:4px;" data-qcredit-preview="${
+                    c.id
+                  }">
+                    ${
+                      isCard
+                        ? `授信 ${formatMoney(c.credit_limit_cents)} → 欠款 <strong class="${
+                            c.current_debt_cents > 0 ? "text-loss" : ""
+                          }">${formatMoney(c.current_debt_cents)}</strong>`
+                        : "直接计入欠款"
+                    }
+                  </div>
+                </div>`;
+              })
+              .join("")}
+          </div>
+
+          <label style="display:flex;align-items:center;gap:8px;font-size:13px;color:var(--ink-secondary);cursor:pointer;">
+            <input type="checkbox" id="quick-save-snap" checked />
+            <span>保存余额的同时，自动生成/更新「今日资产快照」</span>
+          </label>
+
+          <div id="modal-err" style="margin-top:10px;"></div>
+
+          <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" id="modal-cancel">取消</button>
+            <button type="submit" class="btn btn-primary">保存全部更新</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  `;
+
+  bindModalDismiss();
+
+  modalRoot.querySelectorAll("[data-qcredit-rem]").forEach((inp) => {
+    inp.addEventListener("input", () => {
+      const id = inp.getAttribute("data-qcredit-rem");
+      const limitCents = Number(inp.getAttribute("data-qcredit-limit") || 0);
+      const remCents = parseYuanPreviewCents(inp.value);
+      const previewEl = modalRoot.querySelector(`[data-qcredit-preview="${id}"]`);
+      if (!previewEl) return;
+      if (remCents === null) {
+        previewEl.innerHTML = `授信 ${formatMoney(limitCents)} → 请输入剩余额度`;
+        return;
+      }
+      const debtCents = Math.max(0, limitCents - remCents);
+      previewEl.innerHTML = `授信 ${formatMoney(limitCents)} → 欠款 <strong class="${
+        debtCents > 0 ? "text-loss" : ""
+      }">${formatMoney(debtCents)}</strong>`;
+    });
+  });
+
+  bindSafeSubmit(document.getElementById("quick-form"), async () => {
+    const errEl = document.getElementById("modal-err");
+    errEl.innerHTML = "";
+
+    const funds = fundAccounts.map((f) => {
+      const balInput = modalRoot.querySelector(`[data-qfund-bal="${f.id}"]`);
+      const pnlInput = modalRoot.querySelector(`[data-qfund-pnl="${f.id}"]`);
+      return {
+        id: f.id,
+        balance_yuan: balInput ? balInput.value : "0",
+        daily_pnl_yuan: pnlInput ? pnlInput.value : "0",
+      };
+    });
+
+    const credits = creditAccounts.map((c) => {
+      if (c.category === "credit_card") {
+        const remInput = modalRoot.querySelector(`[data-qcredit-rem="${c.id}"]`);
+        return {
+          id: c.id,
+          remaining_limit_yuan: remInput ? remInput.value : "0",
+        };
+      }
+      const debtInput = modalRoot.querySelector(`[data-qcredit-debt="${c.id}"]`);
+      return {
+        id: c.id,
+        current_debt_yuan: debtInput ? debtInput.value : "0",
+      };
+    });
+
+    const saveSnapshot = document.getElementById("quick-save-snap").checked;
+
+    try {
+      await apiFetch("/api/quick-balances", {
+        method: "POST",
+        body: { funds, credits, saveSnapshot },
+      });
+      closeModal();
+      showToast(saveSnapshot ? "账户余额与今日快照已同步更新" : "账户余额已更新");
+      await appActions.refreshDashboard();
+    } catch (err) {
+      errEl.innerHTML = `<div class="error-box">${escapeHtml(err.message)}</div>`;
+    }
+  });
+}
+
+// 7.2 资金账户弹窗
+export function openFundModal(existing = null) {
+  const isEdit = Boolean(existing);
+  const cat = existing?.category || "debit_card";
+  const debitOptions = COMMON_BANKS.map((b) => `${b}储蓄卡`);
+
+  modalRoot.innerHTML = `
+    <div class="modal-backdrop" id="modal-bg">
+      <div class="modal-panel">
+        <div class="modal-header">
+          <h3 class="modal-title">${isEdit ? "编辑资金/理财账户" : "添加资金/理财账户"}</h3>
+          <button type="button" class="btn btn-ghost btn-sm" id="modal-close">${icons.close}</button>
+        </div>
+        <form id="fund-form" class="form-grid">
+          <div class="form-field">
+            <label class="form-label">账户类型</label>
+            <select class="select" name="category" id="fund-cat-select">
+              <option value="stock" ${cat === "stock" ? "selected" : ""}>股票账户</option>
+              <option value="fund" ${cat === "fund" ? "selected" : ""}>支付宝基金 / 基金</option>
+              <option value="debit_card" ${cat === "debit_card" ? "selected" : ""}>储蓄卡</option>
+              <option value="wechat_pay" ${cat === "wechat_pay" ? "selected" : ""}>微信零钱</option>
+              <option value="other" ${cat === "other" ? "selected" : ""}>其他现金账户</option>
+            </select>
+          </div>
+          <div class="form-field" id="fund-bank-select-wrap">
+            <label class="form-label">选择储蓄卡银行</label>
+            <select class="select" id="fund-bank-select">
+              ${debitOptions
+                .map(
+                  (opt) =>
+                    `<option value="${escapeHtml(opt)}" ${
+                      existing?.name === opt ? "selected" : ""
+                    }>${escapeHtml(opt)}</option>`
+                )
+                .join("")}
+              <option value="__custom__" ${
+                existing?.name && !debitOptions.includes(existing.name) ? "selected" : ""
+              }>其他银行 / 自定义名称…</option>
+            </select>
+          </div>
+          <div class="form-field" id="fund-name-input-wrap">
+            <label class="form-label">账户名称</label>
+            <input class="input" id="fund-name-input" value="${escapeHtml(
+              existing?.name || ""
+            )}" placeholder="如：华泰证券、招行工资卡" />
+          </div>
+          <div class="form-field">
+            <label class="form-label">当前余额（元）</label>
+            <input class="input num" name="balance_yuan" required value="${
+              existing ? centsToInputYuan(existing.balance_cents) : "0"
+            }" placeholder="0.00" />
+          </div>
+          <div class="form-field" id="fund-pnl-wrap">
+            <label class="form-label">当日盈亏（元，支持正负）</label>
+            <input class="input num" name="daily_pnl_yuan" id="fund-pnl-input" value="${
+              existing ? centsToInputYuan(existing.daily_pnl_cents) : "0"
+            }" placeholder="如 320.50 或 -150" />
+          </div>
+          <div class="form-field full" id="fund-autosync-wrap" style="display:none;">
+            <div class="auto-sync-panel">
+              <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:var(--ink);cursor:pointer;">
+                <input type="checkbox" id="fund-autosync-check" name="auto_sync" ${
+                  Number(existing?.auto_sync) === 1 ? "checked" : ""
+                } />
+                <span>开启自动行情同步（A 股 / 场内 ETF / 支付宝公募基金）</span>
+              </label>
+              <div class="text-subtle" style="font-size:11.5px;margin-top:4px;">
+                绑定 6 位代码与持仓股数/份额后，可一键刷新市值与当日盈亏，每晚自动快照也将拉取最新收盘估值（内置三级备用源防限流）。
+              </div>
+              <div id="fund-autosync-fields" style="display:none;margin-top:12px;">
+                <div class="form-grid">
+                  <div class="form-field">
+                    <label class="form-label" id="fund-ticker-label">证券 / ETF 代码</label>
+                    <div style="display:flex;gap:6px;">
+                      <input class="input num" id="fund-ticker-input" name="ticker" value="${escapeHtml(
+                        existing?.ticker || ""
+                      )}" placeholder="如 510300 / 600519" />
+                      <button type="button" class="btn btn-secondary btn-sm" id="btn-lookup-quote" style="white-space:nowrap;">
+                        ${icons.search} 查价
+                      </button>
+                    </div>
+                  </div>
+                  <div class="form-field">
+                    <label class="form-label" id="fund-shares-label">持仓股数 / 份额</label>
+                    <input class="input num" id="fund-shares-input" name="shares" type="number" step="any" min="0" value="${
+                      Number(existing?.shares) > 0 ? Number(existing.shares) : ""
+                    }" placeholder="如 1000" />
+                  </div>
+                </div>
+                <div id="quote-preview-mount"></div>
+              </div>
+            </div>
+          </div>
+          <div id="modal-err" class="form-field full"></div>
+          <div class="modal-footer" style="margin-top:6px;">
+            <button type="button" class="btn btn-secondary" id="modal-cancel">取消</button>
+            <button type="submit" class="btn btn-primary">保存账户</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  `;
+
+  bindModalDismiss();
+  const catSelect = document.getElementById("fund-cat-select");
+  const bankSelectWrap = document.getElementById("fund-bank-select-wrap");
+  const bankSelect = document.getElementById("fund-bank-select");
+  const nameInputWrap = document.getElementById("fund-name-input-wrap");
+  const nameInput = document.getElementById("fund-name-input");
+  const pnlWrap = document.getElementById("fund-pnl-wrap");
+  const balanceInput = document.querySelector('#fund-form input[name="balance_yuan"]');
+  const pnlInput = document.getElementById("fund-pnl-input");
+  const autoSyncWrap = document.getElementById("fund-autosync-wrap");
+  const autoSyncCheck = document.getElementById("fund-autosync-check");
+  const autoSyncFields = document.getElementById("fund-autosync-fields");
+  const tickerLabel = document.getElementById("fund-ticker-label");
+  const tickerInput = document.getElementById("fund-ticker-input");
+  const sharesLabel = document.getElementById("fund-shares-label");
+  const sharesInput = document.getElementById("fund-shares-input");
+  const lookupBtn = document.getElementById("btn-lookup-quote");
+  const quotePreviewMount = document.getElementById("quote-preview-mount");
+  let lastPreviewQuote = null;
+
+  function applyPreviewValuation() {
+    if (!lastPreviewQuote || !autoSyncCheck.checked) return;
+    const qty = Number(sharesInput.value);
+    if (Number.isFinite(qty) && qty > 0) {
+      const bal = (qty * lastPreviewQuote.price).toFixed(2);
+      const pnl =
+        lastPreviewQuote.prevClose > 0
+          ? (qty * (lastPreviewQuote.price - lastPreviewQuote.prevClose)).toFixed(2)
+          : "0.00";
+      balanceInput.value = bal;
+      pnlInput.value = pnl;
+    }
+  }
+
+  function syncFundFields() {
+    const v = catSelect.value;
+    const isInvest = v === "stock" || v === "fund";
+    pnlWrap.style.display = isInvest ? "flex" : "none";
+    autoSyncWrap.style.display = isInvest ? "block" : "none";
+    if (isInvest) {
+      autoSyncFields.style.display = autoSyncCheck.checked ? "block" : "none";
+      if (v === "fund") {
+        tickerLabel.textContent = "支付宝 / 公募基金代码（6位）";
+        tickerInput.placeholder = "如 005827 / 110011";
+        sharesLabel.textContent = "持仓份额";
+      } else {
+        tickerLabel.textContent = "A 股 / 场内 ETF 代码（6位）";
+        tickerInput.placeholder = "如 510300 / 600519";
+        sharesLabel.textContent = "持仓股数";
+      }
+    }
+    if (v === "debit_card") {
+      bankSelectWrap.style.display = "flex";
+      const isCustom = bankSelect.value === "__custom__";
+      nameInputWrap.style.display = isCustom ? "flex" : "none";
+      nameInputWrap.className = isCustom ? "form-field full" : "form-field";
+    } else {
+      bankSelectWrap.style.display = "none";
+      nameInputWrap.style.display = "flex";
+      nameInputWrap.className = "form-field";
+    }
+  }
+  syncFundFields();
+  catSelect.addEventListener("change", syncFundFields);
+  bankSelect.addEventListener("change", syncFundFields);
+  autoSyncCheck.addEventListener("change", syncFundFields);
+  sharesInput.addEventListener("input", applyPreviewValuation);
+
+  lookupBtn.addEventListener("click", async () => {
+    const code = tickerInput.value.trim();
+    if (!code) {
+      showToast("请先输入 6 位证券或基金代码", true);
+      return;
+    }
+    lookupBtn.disabled = true;
+    lookupBtn.textContent = "查询中…";
+    try {
+      const cat = catSelect.value;
+      const res = await apiFetch(
+        `/api/market/quote?category=${encodeURIComponent(cat)}&code=${encodeURIComponent(code)}`
+      );
+      const q = res.quote;
+      lastPreviewQuote = q;
+      if (!nameInput.value.trim() && q.name) {
+        nameInput.value = q.name;
+      }
+      const chg = Number(q.changePct || 0);
+      const cls = chg > 0 ? "up" : chg < 0 ? "down" : "flat";
+      quotePreviewMount.innerHTML = `
+        <div class="quote-preview-box num">
+          <div>
+            <strong>${escapeHtml(q.name)}</strong>
+            <span class="text-subtle" style="margin-left:6px;">${escapeHtml(q.sourceLabel || q.source)}</span>
+            ${q.staleReason ? `<div class="text-loss" style="font-size:11.5px;">${escapeHtml(q.staleReason)}</div>` : ""}
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <strong>${Number(q.price).toFixed(cat === "fund" ? 4 : 2)}</strong>
+            <span class="quote-pct-chip ${cls}">${chg > 0 ? "+" : ""}${chg.toFixed(2)}%</span>
+          </div>
+        </div>
+      `;
+      applyPreviewValuation();
+    } catch (err) {
+      quotePreviewMount.innerHTML = `<div class="error-box" style="margin-top:8px;">${escapeHtml(err.message)}</div>`;
+    } finally {
+      lookupBtn.disabled = false;
+      lookupBtn.innerHTML = `${icons.search} 查价`;
+    }
+  });
+
+  bindSafeSubmit(document.getElementById("fund-form"), async (e) => {
+    const fd = new FormData(e.target);
+    const errEl = document.getElementById("modal-err");
+    errEl.innerHTML = "";
+
+    const selectedCat = catSelect.value;
+    const finalName =
+      selectedCat === "debit_card" && bankSelect.value !== "__custom__"
+        ? bankSelect.value
+        : nameInput.value.trim();
+
+    if (!finalName) {
+      errEl.innerHTML = `<div class="error-box">请填写账户名称</div>`;
+      return;
+    }
+
+    try {
+      await apiFetch("/api/fund-accounts", {
+        method: isEdit ? "PUT" : "POST",
+        body: {
+          id: existing?.id,
+          category: selectedCat,
+          name: finalName,
+          balance_yuan: fd.get("balance_yuan"),
+          daily_pnl_yuan: fd.get("daily_pnl_yuan"),
+          auto_sync: autoSyncCheck.checked,
+          ticker: tickerInput.value.trim(),
+          shares: sharesInput.value ? Number(sharesInput.value) : 0,
+        },
+      });
+      closeModal();
+      showToast(isEdit ? "资金账户已更新" : "已添加资金账户");
+      await appActions.refreshDashboard();
+    } catch (err) {
+      errEl.innerHTML = `<div class="error-box">${escapeHtml(err.message)}</div>`;
+    }
+  });
+}
+
+// 7.3 信用卡与信用负债弹窗
+export function openCreditModal(existing = null) {
+  const isEdit = Boolean(existing);
+  const cat = existing?.category || "credit_card";
+
+  modalRoot.innerHTML = `
+    <div class="modal-backdrop" id="modal-bg">
+      <div class="modal-panel">
+        <div class="modal-header">
+          <h3 class="modal-title">${isEdit ? "编辑信用/负债账户" : "添加信用卡或负债"}</h3>
+          <button type="button" class="btn btn-ghost btn-sm" id="modal-close">${icons.close}</button>
+        </div>
+        <form id="credit-form" class="form-grid">
+          <div class="form-field">
+            <label class="form-label">负债类型</label>
+            <select class="select" name="category" id="credit-cat-select">
+              <option value="credit_card" ${cat === "credit_card" ? "selected" : ""}>银行信用卡</option>
+              <option value="huabei" ${cat === "huabei" ? "selected" : ""}>花呗</option>
+              <option value="baitiao" ${cat === "baitiao" ? "selected" : ""}>京东白条</option>
+              <option value="other" ${cat === "other" ? "selected" : ""}>其他信用负债</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label class="form-label" id="credit-bank-label">选择发卡银行</label>
+            <select class="select" id="credit-bank-select"></select>
+          </div>
+          <div class="form-field full" id="credit-custom-bank-wrap" style="display:none;">
+            <label class="form-label">自定义银行或平台名称</label>
+            <input class="input" id="credit-custom-bank-input" value="${escapeHtml(
+              existing?.bank_or_platform || ""
+            )}" placeholder="请输入银行或平台名称" />
+          </div>
+          <div class="form-field full">
+            <label class="form-label">卡片备注（请勿填写完整卡号）</label>
+            <input class="input" name="card_alias" value="${escapeHtml(
+              existing?.card_alias || ""
+            )}" placeholder="如：经典白 · 尾号8821" />
+            <span class="form-hint">安全红线：请勿录入完整银行卡号、CVV、密码或验证码。</span>
+          </div>
+          <div class="form-field" id="credit-limit-wrap">
+            <label class="form-label">授权额度（元，仅展示）</label>
+            <input class="input num" id="credit-limit-input" name="credit_limit_yuan" value="${
+              existing ? centsToInputYuan(existing.credit_limit_cents) : ""
+            }" placeholder="如 50000" />
+            <span class="form-hint">卡片固定总额度，不计入负债或资产</span>
+          </div>
+          <div class="form-field" id="credit-remaining-wrap">
+            <label class="form-label">剩余额度（元，云闪付可用额度）</label>
+            <input class="input num" id="credit-remaining-input" name="remaining_limit_yuan" value="${
+              existing ? centsToInputYuan(existing.remaining_limit_cents) : ""
+            }" placeholder="如 46500" />
+            <span class="form-hint">系统将按「授权额度 − 剩余额度」自动算出欠款</span>
+          </div>
+          <div class="form-field full" id="credit-calc-preview" style="padding:10px 13px;border-radius:10px;background:var(--surface-subtle);border:1px solid var(--border);font-size:12.5px;"></div>
+          <div class="form-field full" id="credit-debt-wrap" style="display:none;">
+            <label class="form-label">当前欠款（元）</label>
+            <input class="input num" id="credit-debt-input" name="current_debt_yuan" value="${
+              existing ? centsToInputYuan(existing.current_debt_cents) : "0"
+            }" placeholder="0.00" />
+          </div>
+          <div id="modal-err" class="form-field full"></div>
+          <div class="modal-footer" style="margin-top:6px;">
+            <button type="button" class="btn btn-secondary" id="modal-cancel">取消</button>
+            <button type="submit" class="btn btn-primary">保存负债账户</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  `;
+
+  bindModalDismiss();
+  const catSelect = document.getElementById("credit-cat-select");
+  const bankLabel = document.getElementById("credit-bank-label");
+  const bankSelect = document.getElementById("credit-bank-select");
+  const customWrap = document.getElementById("credit-custom-bank-wrap");
+  const customInput = document.getElementById("credit-custom-bank-input");
+  const limitWrap = document.getElementById("credit-limit-wrap");
+  const limitInput = document.getElementById("credit-limit-input");
+  const remainingWrap = document.getElementById("credit-remaining-wrap");
+  const remainingInput = document.getElementById("credit-remaining-input");
+  const calcPreview = document.getElementById("credit-calc-preview");
+  const debtWrap = document.getElementById("credit-debt-wrap");
+
+  function updateDebtPreview() {
+    if (catSelect.value !== "credit_card") return;
+    const lim = parseYuanPreviewCents(limitInput.value);
+    const rem = parseYuanPreviewCents(remainingInput.value);
+    if (lim === null || rem === null) {
+      calcPreview.innerHTML = `<span class="text-muted">填写「授权额度」与「剩余额度」后，此处自动计算并展示当前欠款</span>`;
+      return;
+    }
+    const debt = Math.max(0, lim - rem);
+    const overflow = Math.max(0, rem - lim);
+    if (overflow > 0) {
+      calcPreview.innerHTML = `自动算得当前欠款：<strong class="num">¥0.00</strong> <span class="text-muted num">（剩余额度超出授信 ${formatMoney(
+        overflow
+      )}，按 0 欠款计入）</span>`;
+    } else {
+      calcPreview.innerHTML = `自动算得当前欠款：<strong class="num ${
+        debt > 0 ? "text-loss" : ""
+      }">${formatMoney(debt)}</strong> <span class="text-subtle num">（= 授权额度 ${formatMoney(
+        lim
+      )} − 剩余额度 ${formatMoney(rem)}）</span>`;
+    }
+  }
+
+  function populateBankOptions(isInitial = false) {
+    const v = catSelect.value;
+    const isCard = v === "credit_card";
+    limitWrap.style.display = isCard ? "flex" : "none";
+    remainingWrap.style.display = isCard ? "flex" : "none";
+    calcPreview.style.display = isCard ? "block" : "none";
+    debtWrap.style.display = isCard ? "none" : "flex";
+    limitInput.required = isCard;
+    remainingInput.required = isCard;
+
+    let presets = [];
+    if (v === "credit_card") {
+      bankLabel.textContent = "选择发卡银行";
+      presets = COMMON_BANKS;
+    } else if (v === "huabei") {
+      bankLabel.textContent = "平台名称";
+      presets = ["花呗"];
+    } else if (v === "baitiao") {
+      bankLabel.textContent = "平台名称";
+      presets = ["京东白条"];
+    } else {
+      bankLabel.textContent = "选择信用平台";
+      presets = OTHER_CREDIT_PLATFORMS;
+    }
+
+    const currentVal = isInitial ? existing?.bank_or_platform || "" : "";
+    const inPresets = !currentVal || presets.includes(currentVal);
+
+    bankSelect.innerHTML =
+      presets
+        .map(
+          (item) =>
+            `<option value="${escapeHtml(item)}" ${
+              currentVal === item ? "selected" : ""
+            }>${escapeHtml(item)}</option>`
+        )
+        .join("") +
+      `<option value="__custom__" ${!inPresets ? "selected" : ""}>${
+        v === "credit_card" ? "其他银行（手动输入）…" : "其他平台（手动输入）…"
+      }</option>`;
+
+    syncCustomInput();
+    updateDebtPreview();
+  }
+
+  function syncCustomInput() {
+    const isCustom = bankSelect.value === "__custom__";
+    customWrap.style.display = isCustom ? "flex" : "none";
+    if (isCustom && !customInput.value) {
+      customInput.focus();
+    }
+  }
+
+  populateBankOptions(true);
+  catSelect.addEventListener("change", () => {
+    customInput.value = "";
+    populateBankOptions(false);
+  });
+  bankSelect.addEventListener("change", syncCustomInput);
+  limitInput.addEventListener("input", updateDebtPreview);
+  remainingInput.addEventListener("input", updateDebtPreview);
+
+  bindSafeSubmit(document.getElementById("credit-form"), async (e) => {
+    const fd = new FormData(e.target);
+    const errEl = document.getElementById("modal-err");
+    errEl.innerHTML = "";
+
+    const finalBank =
+      bankSelect.value === "__custom__" ? customInput.value.trim() : bankSelect.value;
+    if (!finalBank) {
+      errEl.innerHTML = `<div class="error-box">请选择或填写银行/平台名称</div>`;
+      return;
+    }
+
+    const selectedCat = catSelect.value;
+    const payloadBody = {
+      id: existing?.id,
+      category: selectedCat,
+      bank_or_platform: finalBank,
+      card_alias: fd.get("card_alias"),
+    };
+
+    if (selectedCat === "credit_card") {
+      payloadBody.credit_limit_yuan = fd.get("credit_limit_yuan");
+      payloadBody.remaining_limit_yuan = fd.get("remaining_limit_yuan");
+    } else {
+      payloadBody.current_debt_yuan = fd.get("current_debt_yuan");
+    }
+
+    try {
+      await apiFetch("/api/credit-accounts", {
+        method: isEdit ? "PUT" : "POST",
+        body: payloadBody,
+      });
+      closeModal();
+      showToast(isEdit ? "信用账户已更新" : "已添加信用账户");
+      await appActions.refreshDashboard();
+    } catch (err) {
+      errEl.innerHTML = `<div class="error-box">${escapeHtml(err.message)}</div>`;
+    }
+  });
+}

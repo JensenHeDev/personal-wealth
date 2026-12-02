@@ -10,6 +10,15 @@ import {
   resetDbForTesting,
 } from "../server/db.mjs";
 import { createAppServer } from "../server/index.mjs";
+import {
+  computeHoldingValuation,
+  fetchFundQuotes,
+  fetchStockQuotes,
+  normalizeFundCode,
+  normalizeStockTicker,
+  resetMarketStateForTesting,
+  setMarketFetchForTesting,
+} from "../server/market.mjs";
 
 process.env.SESSION_SECRET = "test_secret_key_for_automated_verification_9876543210";
 process.env.DATABASE_PATH = ":memory:";
@@ -359,6 +368,26 @@ test("端到端核验：安全认证、权限隔离、防敏感卡号、资产�
   assert.equal(snap27.daily_investment_pnl_cents, 0);
   assert.equal(snap27.note, "自动归档");
 
+  // 验证全量 JSON 备份导出与一键恢复（仅影响当前用户，不污染其他用户）
+  const exportedBackup = (await alice.request("/api/export?format=json")).data;
+  assert.ok(Array.isArray(exportedBackup.fundAccounts));
+  assert.ok(Array.isArray(exportedBackup.snapshots));
+
+  // 给 alice 临时新增一条囤货后执行备份恢复，验证数据精确回到导出快照状态
+  const beforeRestoreStockCount = exportedBackup.stockpileItems.length;
+  await alice.request("/api/stockpile-items", {
+    method: "POST",
+    body: { name: "临时待覆盖项", quantity: 1, unit: "件", cost_unit_price_yuan: "50" },
+  });
+  const importRes = await alice.request("/api/import", {
+    method: "POST",
+    body: exportedBackup,
+  });
+  assert.equal(importRes.status, 200);
+  assert.equal(importRes.data.ok, true);
+  const aliceAfterRestore = (await alice.request("/api/dashboard")).data;
+  assert.equal(aliceAfterRestore.stockpileItems.length, beforeRestoreStockCount);
+
   // 验证 Vercel Serverless Rewrite 入口 (/api/index?__path=auth/status)
   const vercelSimServer = http.createServer((req, res) => vercelHandler(req, res));
   await new Promise((resolve) => vercelSimServer.listen(0, "127.0.0.1", resolve));
@@ -369,4 +398,90 @@ test("端到端核验：安全认证、权限隔离、防敏感卡号、资产�
   const vData = await vRes.json();
   assert.equal(vData.hasAnyUser, true);
   assert.equal(vData.allowRegistration, false);
+});
+
+test("多源行情引擎：前缀路由、429 熔断降级、僵尸码拦截与自动同步", async (t) => {
+  resetMarketStateForTesting();
+  t.after(() => resetMarketStateForTesting());
+
+  // 1. 前缀路由与基金代码归一化校验
+  assert.equal(normalizeStockTicker("600519").prefixed, "sh600519");
+  assert.equal(normalizeStockTicker("510300").prefixed, "sh510300");
+  assert.equal(normalizeStockTicker("000300").prefixed, "sh000300");
+  assert.equal(normalizeStockTicker("sz000001").prefixed, "sz000001");
+  assert.equal(normalizeStockTicker("920982").prefixed, "bj920982");
+  assert.equal(normalizeStockTicker("002463.SZ").prefixed, "sz002463");
+  assert.equal(normalizeFundCode("of005827"), "005827");
+
+  // 2. A 股 429 限流自动降级：腾讯返回 429 → 自动切新浪财经备胎 + 冷却期内跳过腾讯
+  const hitUrls = [];
+  setMarketFetchForTesting(async (url) => {
+    hitUrls.push(url);
+    if (url.includes("qt.gtimg.cn")) {
+      return new Response("Too Many Requests", { status: 429 });
+    }
+    if (url.includes("hq.sinajs.cn/list=sh510300")) {
+      const body = 'var hq_str_sh510300="沪深300ETF,4.000,4.000,4.100,4.120,3.980,0,0,100000,410000000,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2026-12-03,15:00:00,00";';
+      return new Response(new TextEncoder().encode(body), { status: 200 });
+    }
+    if (url.includes("fundgz.1234567.com.cn")) {
+      return new Response("Service Unavailable", { status: 503 });
+    }
+    if (url.includes("pingzhongdata")) {
+      return new Response("Forbidden", { status: 403 });
+    }
+    if (url.includes("hq.sinajs.cn/list=f_005827")) {
+      const body = 'var hq_str_f_005827="易方达蓝筹精选混合,2.1500,2.1500,2.1000,2026-12-03,500";';
+      return new Response(new TextEncoder().encode(body), { status: 200 });
+    }
+    return new Response("Not Found", { status: 404 });
+  });
+
+  const stockMap = await fetchStockQuotes(["510300"], { skipCache: true });
+  const etf = stockMap.get("sh510300");
+  assert.ok(etf);
+  assert.equal(etf.source, "sina");
+  assert.equal(etf.price, 4.1);
+  assert.equal(etf.prevClose, 4.0);
+  const etfVal = computeHoldingValuation(1000, etf);
+  assert.equal(etfVal.balanceCents, 410000);
+  assert.equal(etfVal.dailyPnlCents, 10000);
+  assert.equal(etfVal.navMicros, 41000);
+
+  // 再次跳过缓存查询，腾讯处于熔断冷却期，不应再请求 qt.gtimg.cn
+  hitUrls.length = 0;
+  await fetchStockQuotes(["510300"], { skipCache: true });
+  assert.equal(hitUrls.some((u) => u.includes("qt.gtimg.cn")), false);
+
+  // 3. 支付宝/场外基金三级降级：fundgz(503) → pingzhongdata(403) → 新浪基金(200)
+  const fundMap = await fetchFundQuotes(["005827"], { skipCache: true });
+  const fund = fundMap.get("005827");
+  assert.ok(fund);
+  assert.equal(fund.source, "sina_fund");
+  assert.equal(fund.price, 2.15);
+  assert.equal(fund.prevClose, 2.1);
+  const fundVal = computeHoldingValuation(2000, fund);
+  assert.equal(fundVal.balanceCents, 430000);
+  assert.equal(fundVal.dailyPnlCents, 10000);
+
+  // 4. 僵尸老码检测：北交所 832982 返回成交量 0 且 现价==昨收
+  resetMarketStateForTesting();
+  setMarketFetchForTesting(async (url) => {
+    if (url.includes("qt.gtimg.cn")) {
+      const vals = new Array(55).fill("0");
+      vals[1] = "锦波老码";
+      vals[3] = "112.60";
+      vals[4] = "112.60";
+      vals[31] = "0.00";
+      vals[32] = "0.00";
+      vals[37] = "0";
+      return new Response(`v_bj832982="${vals.join("~")}";`, { status: 200 });
+    }
+    return new Response("", { status: 404 });
+  });
+  const staleMap = await fetchStockQuotes(["832982"], { skipCache: true });
+  const staleQuote = staleMap.get("bj832982");
+  assert.ok(staleQuote);
+  assert.equal(staleQuote.isStale, true);
+  assert.match(staleQuote.staleReason, /920xxx/);
 });

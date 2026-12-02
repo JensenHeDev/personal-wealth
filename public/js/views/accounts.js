@@ -1,0 +1,493 @@
+import { apiFetch } from "../api.js";
+import { CREDIT_CATEGORY_LABELS, FUND_CATEGORY_LABELS, escapeHtml, formatMoney, pnlClass } from "../format.js";
+import { icons } from "../icons.js";
+import { openCreditModal, openFundModal, openQuickCheckinModal } from "../modals/accounts.js";
+import { appActions, state } from "../state.js";
+import { bindSafeClick, showToast } from "../ui.js";
+
+export function renderAccountsTab(container) {
+  const { fundAccounts, creditAccounts, metrics } = state.dashboard;
+  const masked = state.masked;
+
+  const creditCards = creditAccounts.filter((c) => c.category === "credit_card");
+  const otherDebts = creditAccounts.filter((c) => c.category !== "credit_card");
+  const syncableCount = fundAccounts.filter(
+    (f) => Number(f.auto_sync) === 1 && f.ticker && Number(f.shares) > 0
+  ).length;
+  const catFilter = state.accountCategoryFilter || "all";
+  const filteredFunds = fundAccounts.filter((f) => {
+    if (catFilter === "stock") return f.category === "stock";
+    if (catFilter === "fund") return f.category === "fund";
+    if (catFilter === "cash") return f.category !== "stock" && f.category !== "fund";
+    return true;
+  });
+  const investTotalCents = metrics.stockBalanceCents + metrics.fundBalanceCents;
+  const investRatioPct =
+    metrics.totalFundsCents > 0
+      ? Math.round((investTotalCents / metrics.totalFundsCents) * 100)
+      : 0;
+  const creditUtilPct =
+    metrics.totalCreditLimitCents > 0
+      ? Math.min(100, Math.round((metrics.totalDebtCents / metrics.totalCreditLimitCents) * 100))
+      : 0;
+
+  const visibleFunds =
+    !state.accountsFundsExpanded && filteredFunds.length > 8
+      ? filteredFunds.slice(0, 8)
+      : filteredFunds;
+  const visibleCreditCards =
+    !state.accountsCreditsExpanded && creditCards.length > 6
+      ? creditCards.slice(0, 6)
+      : creditCards;
+
+  const QUOTE_SOURCE_LABELS = {
+    tencent: "腾讯行情",
+    sina: "新浪备源",
+    eastmoney: "东财备源",
+    fundgz: "天天基金估值",
+    pingzhongdata: "天天基金净值",
+    sina_fund: "新浪基金备源",
+  };
+
+  container.innerHTML = `
+    <div class="notice-banner">
+      <span>提示：现金与负债手动录入、股票/ETF/支付宝基金可绑定代码一键同步公开行情，绝不索取网银密码或完整卡号。</span>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        ${
+          syncableCount > 0
+            ? `<button type="button" class="btn btn-secondary btn-sm" id="btn-sync-market">
+                ${icons.refresh} 同步最新行情 (${syncableCount})
+              </button>`
+            : ""
+        }
+        <button type="button" class="btn btn-secondary btn-sm" id="acc-quick-btn">
+          ${icons.sliders} 一键批量改余额
+        </button>
+      </div>
+    </div>
+
+    <section class="grid-4">
+      <div class="card card-compact">
+        <div class="text-muted" style="font-size:12px;">资金与理财总额</div>
+        <div class="metric-big num">${formatMoney(metrics.totalFundsCents, { masked })}</div>
+        <div class="text-subtle num" style="font-size:11.5px;margin-top:4px;">共 ${
+          fundAccounts.length
+        } 个资金账户</div>
+      </div>
+      <div class="card card-compact">
+        <div class="text-muted" style="font-size:12px;">投资持仓（股票 + 基金）</div>
+        <div class="metric-big num">${formatMoney(investTotalCents, { masked })}</div>
+        <div class="text-subtle num" style="font-size:11.5px;margin-top:4px;">占总资金 ${investRatioPct}% · 自动行情 ${syncableCount} 只</div>
+      </div>
+      <div class="card card-compact">
+        <div class="text-muted" style="font-size:12px;">当日投资盈亏</div>
+        <div class="metric-big num ${pnlClass(metrics.dailyInvestmentPnlCents)}">${formatMoney(
+          metrics.dailyInvestmentPnlCents,
+          { masked, showSign: true }
+        )}</div>
+        <div class="text-subtle num" style="font-size:11.5px;margin-top:4px;">股票 ${formatMoney(
+          metrics.stockDailyPnlCents,
+          { masked, showSign: true }
+        )} · 基金 ${formatMoney(metrics.fundDailyPnlCents, { masked, showSign: true })}</div>
+      </div>
+      <div class="card card-compact">
+        <div class="text-muted" style="font-size:12px;display:flex;justify-content:space-between;">
+          <span>信用付 / 负债总额</span>
+          ${
+            metrics.totalCreditLimitCents > 0
+              ? `<span class="num">授信使用 ${creditUtilPct}%</span>`
+              : ""
+          }
+        </div>
+        <div class="metric-big num ${metrics.totalDebtCents > 0 ? "text-loss" : ""}">${formatMoney(
+          metrics.totalDebtCents,
+          { masked }
+        )}</div>
+        <div class="util-bar" style="width:100%;height:5px;margin-top:8px;">
+          <div class="util-fill ${creditUtilPct >= 70 ? "high" : ""}" style="width:${creditUtilPct}%"></div>
+        </div>
+      </div>
+    </section>
+
+    <div class="grid-2" style="align-items:start;">
+      <!-- 左栏：理财与资金账户 -->
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">理财与资金账户</h2>
+            <p class="card-subtitle">
+              股票/ETF/支付宝基金支持自动行情估值，现金账户手动维护
+            </p>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-add-fund">
+            ${icons.plus} 添加资金账户
+          </button>
+        </div>
+
+        <div class="filter-group" style="margin-bottom:14px;">
+          <button type="button" class="btn ${
+            catFilter === "all" ? "btn-primary" : "btn-secondary"
+          } btn-sm" data-acc-cat="all">全部 (${fundAccounts.length})</button>
+          <button type="button" class="btn ${
+            catFilter === "stock" ? "btn-primary" : "btn-secondary"
+          } btn-sm" data-acc-cat="stock">股票/ETF</button>
+          <button type="button" class="btn ${
+            catFilter === "fund" ? "btn-primary" : "btn-secondary"
+          } btn-sm" data-acc-cat="fund">公募基金</button>
+          <button type="button" class="btn ${
+            catFilter === "cash" ? "btn-primary" : "btn-secondary"
+          } btn-sm" data-acc-cat="cash">现金/储蓄</button>
+        </div>
+
+        <div class="account-list">
+          ${visibleFunds
+            .map((f) => {
+              const hasPnl = f.category === "stock" || f.category === "fund";
+              const isAuto = hasPnl && Number(f.auto_sync) === 1 && f.ticker;
+              const nav = Number(f.quote_nav_micros || 0) / 10000;
+              const chgPct = Number(f.quote_change_pct || 0);
+              const pctCls = chgPct > 0 ? "up" : chgPct < 0 ? "down" : "flat";
+              const srcLabel = QUOTE_SOURCE_LABELS[f.quote_source] || f.quote_source || "";
+              return `
+                <div class="account-row">
+                  <div class="account-main">
+                    <div class="account-name">
+                      <span>${escapeHtml(f.name)}</span>
+                      <span class="pill pill-neutral" style="padding:1px 8px;font-size:11px;">
+                        ${escapeHtml(FUND_CATEGORY_LABELS[f.category] || f.category)}
+                      </span>
+                      ${
+                        isAuto
+                          ? `<span class="ticker-badge num">${escapeHtml(
+                              f.ticker.toUpperCase()
+                            )}</span>`
+                          : ""
+                      }
+                    </div>
+                    ${
+                      isAuto
+                        ? `<div class="quote-meta num">
+                            <span>持仓 ${Number(f.shares)} ${f.category === "fund" ? "份" : "股"}</span>
+                            ${
+                              nav > 0
+                                ? `<span>${f.category === "fund" ? "净值" : "现价"} ${nav.toFixed(
+                                    f.category === "fund" ? 4 : 2
+                                  )}</span>`
+                                : ""
+                            }
+                            ${
+                              nav > 0
+                                ? `<span class="quote-pct-chip ${pctCls}">${
+                                    chgPct > 0 ? "+" : ""
+                                  }${chgPct.toFixed(2)}%</span>`
+                                : ""
+                            }
+                            ${srcLabel ? `<span>${escapeHtml(srcLabel)}</span>` : ""}
+                          </div>`
+                        : `<div class="account-sub num">更新于 ${escapeHtml(
+                            (f.updated_at || "").slice(0, 16)
+                          )}</div>`
+                    }
+                  </div>
+                  <div class="account-right">
+                    <div>
+                      <div class="account-amount num">${formatMoney(f.balance_cents, {
+                        masked,
+                      })}</div>
+                      ${
+                        hasPnl
+                          ? `<div class="account-pnl num ${pnlClass(f.daily_pnl_cents)}">
+                              当日 ${formatMoney(f.daily_pnl_cents, { masked, showSign: true })}
+                            </div>`
+                          : `<div class="account-pnl text-subtle">现金类账户</div>`
+                      }
+                    </div>
+                    <div style="display:flex;gap:2px;">
+                      <button type="button" class="btn btn-ghost btn-sm" data-edit-fund="${
+                        f.id
+                      }" title="修改余额与名称">${icons.edit}</button>
+                      <button type="button" class="btn btn-danger-ghost btn-sm" data-del-fund="${
+                        f.id
+                      }" title="删除账户">${icons.trash}</button>
+                    </div>
+                  </div>
+                </div>
+              `;
+            })
+            .join("")}
+        </div>
+        ${
+          filteredFunds.length > 8
+            ? `<div style="margin-top:12px;text-align:center;">
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-toggle-funds-expand">
+                  ${
+                    state.accountsFundsExpanded
+                      ? "收起列表"
+                      : `展开全部 ${filteredFunds.length} 个账户（还有 ${filteredFunds.length - 8} 个）`
+                  }
+                </button>
+              </div>`
+            : ""
+        }
+      </section>
+
+      <!-- 右栏：信用付 / 负债 -->
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">信用付 / 负债</h2>
+            <p class="card-subtitle">
+              负债总额 <strong class="num ${
+                metrics.totalDebtCents > 0 ? "text-loss" : ""
+              }">${formatMoney(metrics.totalDebtCents, { masked })}</strong>
+              · 总授信 <span class="num">${formatMoney(
+                metrics.totalCreditLimitCents,
+                { masked }
+              )}</span>
+              · 总剩余 <span class="num">${formatMoney(
+                metrics.totalCreditRemainingCents ?? 0,
+                { masked }
+              )}</span>（仅展示）
+            </p>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-add-credit">
+            ${icons.plus} 添加信用卡 / 负债
+          </button>
+        </div>
+
+        <div style="font-size:12px;font-weight:600;color:var(--muted);margin-bottom:4px;">
+          信用卡（填授权额度与云闪付剩余额度，自动计算欠款）
+        </div>
+        <div class="text-subtle" style="font-size:11.5px;margin-bottom:8px;">
+          提示：若同一家银行多张卡共享额度，建议合并录一条或只录主卡，避免重复计算欠款。
+        </div>
+        ${
+          creditCards.length === 0
+            ? `<div class="empty-box" style="padding:18px;margin-bottom:18px;">暂未添加信用卡，点击右上角「添加信用卡 / 负债」录入多家银行卡片。</div>`
+            : `<div class="account-list" style="margin-bottom:20px;">
+                ${visibleCreditCards
+                  .map((c) => {
+                    const remCents = Number(c.remaining_limit_cents ?? 0);
+                    const overflowCents = Math.max(0, remCents - Number(c.credit_limit_cents));
+                    const util =
+                      c.credit_limit_cents > 0
+                        ? Math.min(
+                            100,
+                            Math.round((c.current_debt_cents / c.credit_limit_cents) * 100)
+                          )
+                        : 0;
+                    return `
+                      <div class="account-row">
+                        <div class="account-main">
+                          <div class="account-name">
+                            <span>${escapeHtml(c.bank_or_platform)}</span>
+                            ${
+                              c.card_alias
+                                ? `<span class="text-muted" style="font-weight:400;font-size:13px;">· ${escapeHtml(
+                                    c.card_alias
+                                  )}</span>`
+                                : ""
+                            }
+                          </div>
+                          <div class="account-sub num">
+                            授信 ${formatMoney(c.credit_limit_cents, { masked })}
+                            · 剩余额度 <strong style="font-weight:500;color:var(--ink-secondary);">${formatMoney(
+                              remCents,
+                              { masked }
+                            )}</strong>
+                            ${c.credit_limit_cents > 0 ? `· 已用 ${util}%` : ""}
+                            ${
+                              overflowCents > 0
+                                ? ` · 超出授信 ${formatMoney(overflowCents, { masked })}`
+                                : ""
+                            }
+                          </div>
+                          ${
+                            c.credit_limit_cents > 0
+                              ? `<div class="util-bar"><div class="util-fill ${
+                                  util >= 80 ? "high" : ""
+                                }" style="width:${util}%"></div></div>`
+                              : ""
+                          }
+                        </div>
+                        <div class="account-right">
+                          <div>
+                            <div class="account-amount num ${
+                              c.current_debt_cents > 0 ? "text-loss" : ""
+                            }">${formatMoney(c.current_debt_cents, { masked })}</div>
+                            <div class="account-pnl text-subtle">当前欠款</div>
+                          </div>
+                          <div style="display:flex;gap:2px;">
+                            <button type="button" class="btn btn-ghost btn-sm" data-edit-credit="${
+                              c.id
+                            }" title="修改剩余额度或授信">${icons.edit}</button>
+                            <button type="button" class="btn btn-danger-ghost btn-sm" data-del-credit="${
+                              c.id
+                            }" title="删除卡片">${icons.trash}</button>
+                          </div>
+                        </div>
+                      </div>
+                    `;
+                  })
+                  .join("")}
+              </div>
+              ${
+                creditCards.length > 6
+                  ? `<div style="margin:-10px 0 18px;text-align:center;">
+                      <button type="button" class="btn btn-secondary btn-sm" id="btn-toggle-credits-expand">
+                        ${
+                          state.accountsCreditsExpanded
+                            ? "收起信用卡列表"
+                            : `展开全部 ${creditCards.length} 张信用卡（还有 ${creditCards.length - 6} 张）`
+                        }
+                      </button>
+                    </div>`
+                  : ""
+              }`
+        }
+
+        <div style="font-size:12px;font-weight:600;color:var(--muted);margin-bottom:6px;">
+          花呗 / 白条 / 其他信用欠款
+        </div>
+        <div class="account-list">
+          ${otherDebts
+            .map(
+              (c) => `
+              <div class="account-row">
+                <div class="account-main">
+                  <div class="account-name">
+                    <span>${escapeHtml(c.bank_or_platform)}</span>
+                    <span class="pill pill-neutral" style="padding:1px 8px;font-size:11px;">
+                      ${escapeHtml(CREDIT_CATEGORY_LABELS[c.category] || c.category)}
+                    </span>
+                  </div>
+                  ${
+                    c.card_alias && c.card_alias !== c.bank_or_platform
+                      ? `<div class="account-sub">${escapeHtml(c.card_alias)}</div>`
+                      : ""
+                  }
+                </div>
+                <div class="account-right">
+                  <div>
+                    <div class="account-amount num ${
+                      c.current_debt_cents > 0 ? "text-loss" : ""
+                    }">${formatMoney(c.current_debt_cents, { masked })}</div>
+                    <div class="account-pnl text-subtle">当前欠款</div>
+                  </div>
+                  <div style="display:flex;gap:2px;">
+                    <button type="button" class="btn btn-ghost btn-sm" data-edit-credit="${
+                      c.id
+                    }" title="编辑欠款">${icons.edit}</button>
+                    <button type="button" class="btn btn-danger-ghost btn-sm" data-del-credit="${
+                      c.id
+                    }" title="删除">${icons.trash}</button>
+                  </div>
+                </div>
+              </div>`
+            )
+            .join("")}
+        </div>
+      </section>
+    </div>
+  `;
+
+  const syncMarketBtn = container.querySelector("#btn-sync-market");
+  if (syncMarketBtn) {
+    bindSafeClick(syncMarketBtn, async () => {
+      syncMarketBtn.classList.add("is-spinning");
+      try {
+        const res = await apiFetch("/api/market/sync", {
+          method: "POST",
+          body: { force: true },
+        });
+        if (res.failed > 0) {
+          showToast(
+            `已同步 ${res.synced}/${res.total} 只持仓，${res.failed} 只暂未获取到行情`,
+            res.synced === 0
+          );
+        } else {
+          showToast(`已同步 ${res.synced} 只持仓最新行情与当日盈亏`);
+        }
+        await appActions.refreshDashboard();
+      } catch (err) {
+        showToast(err.message, true);
+      } finally {
+        syncMarketBtn.classList.remove("is-spinning");
+      }
+    });
+  }
+
+  const toggleFundsBtn = container.querySelector("#btn-toggle-funds-expand");
+  if (toggleFundsBtn) {
+    toggleFundsBtn.addEventListener("click", () => {
+      state.accountsFundsExpanded = !state.accountsFundsExpanded;
+      renderAccountsTab(container);
+    });
+  }
+  const toggleCreditsBtn = container.querySelector("#btn-toggle-credits-expand");
+  if (toggleCreditsBtn) {
+    toggleCreditsBtn.addEventListener("click", () => {
+      state.accountsCreditsExpanded = !state.accountsCreditsExpanded;
+      renderAccountsTab(container);
+    });
+  }
+
+  container.querySelectorAll("[data-acc-cat]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.accountCategoryFilter = btn.getAttribute("data-acc-cat") || "all";
+      renderAccountsTab(container);
+    });
+  });
+
+  container.querySelector("#acc-quick-btn").addEventListener("click", () => {
+    openQuickCheckinModal();
+  });
+
+  container.querySelector("#btn-add-fund").addEventListener("click", () => {
+    openFundModal();
+  });
+  container.querySelectorAll("[data-edit-fund]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const id = Number(btn.getAttribute("data-edit-fund"));
+      const item = fundAccounts.find((x) => x.id === id);
+      if (item) openFundModal(item);
+    });
+  });
+  container.querySelectorAll("[data-del-fund]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const id = btn.getAttribute("data-del-fund");
+      if (!confirm("确定删除该资金账户吗？")) return;
+      try {
+        await apiFetch(`/api/fund-accounts?id=${id}`, { method: "DELETE" });
+        showToast("资金账户已删除");
+        await appActions.refreshDashboard();
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+  });
+
+  container.querySelector("#btn-add-credit").addEventListener("click", () => {
+    openCreditModal();
+  });
+  container.querySelectorAll("[data-edit-credit]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const id = Number(btn.getAttribute("data-edit-credit"));
+      const item = creditAccounts.find((x) => x.id === id);
+      if (item) openCreditModal(item);
+    });
+  });
+  container.querySelectorAll("[data-del-credit]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const id = btn.getAttribute("data-del-credit");
+      if (!confirm("确定删除该信用/负债账户吗？")) return;
+      try {
+        await apiFetch(`/api/credit-accounts?id=${id}`, { method: "DELETE" });
+        showToast("信用账户已删除");
+        await appActions.refreshDashboard();
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+  });
+}

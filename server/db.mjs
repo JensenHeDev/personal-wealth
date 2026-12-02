@@ -19,6 +19,10 @@ const NUMERIC_COLS = new Set([
   "sort_order",
   "quantity",
   "is_large",
+  "shares",
+  "quote_nav_micros",
+  "quote_change_pct",
+  "auto_sync",
 ]);
 
 export function normalizeRow(row) {
@@ -84,6 +88,13 @@ const SQLITE_DDL = [
     name TEXT NOT NULL,
     balance_cents INTEGER NOT NULL DEFAULT 0,
     daily_pnl_cents INTEGER NOT NULL DEFAULT 0,
+    ticker TEXT NOT NULL DEFAULT '',
+    shares REAL NOT NULL DEFAULT 0,
+    quote_nav_micros INTEGER NOT NULL DEFAULT 0,
+    quote_change_pct REAL NOT NULL DEFAULT 0,
+    quote_source TEXT NOT NULL DEFAULT '',
+    quote_updated_at TEXT NOT NULL DEFAULT '',
+    auto_sync INTEGER NOT NULL DEFAULT 0,
     sort_order INTEGER NOT NULL DEFAULT 0,
     updated_at TEXT NOT NULL
   )`,
@@ -201,9 +212,23 @@ const POSTGRES_DDL = [
     name TEXT NOT NULL,
     balance_cents BIGINT NOT NULL DEFAULT 0,
     daily_pnl_cents BIGINT NOT NULL DEFAULT 0,
+    ticker TEXT NOT NULL DEFAULT '',
+    shares DOUBLE PRECISION NOT NULL DEFAULT 0,
+    quote_nav_micros BIGINT NOT NULL DEFAULT 0,
+    quote_change_pct DOUBLE PRECISION NOT NULL DEFAULT 0,
+    quote_source TEXT NOT NULL DEFAULT '',
+    quote_updated_at TEXT NOT NULL DEFAULT '',
+    auto_sync INTEGER NOT NULL DEFAULT 0,
     sort_order INTEGER NOT NULL DEFAULT 0,
     updated_at TEXT NOT NULL
   )`,
+  `ALTER TABLE fund_accounts ADD COLUMN IF NOT EXISTS ticker TEXT NOT NULL DEFAULT ''`,
+  `ALTER TABLE fund_accounts ADD COLUMN IF NOT EXISTS shares DOUBLE PRECISION NOT NULL DEFAULT 0`,
+  `ALTER TABLE fund_accounts ADD COLUMN IF NOT EXISTS quote_nav_micros BIGINT NOT NULL DEFAULT 0`,
+  `ALTER TABLE fund_accounts ADD COLUMN IF NOT EXISTS quote_change_pct DOUBLE PRECISION NOT NULL DEFAULT 0`,
+  `ALTER TABLE fund_accounts ADD COLUMN IF NOT EXISTS quote_source TEXT NOT NULL DEFAULT ''`,
+  `ALTER TABLE fund_accounts ADD COLUMN IF NOT EXISTS quote_updated_at TEXT NOT NULL DEFAULT ''`,
+  `ALTER TABLE fund_accounts ADD COLUMN IF NOT EXISTS auto_sync INTEGER NOT NULL DEFAULT 0`,
   `CREATE INDEX IF NOT EXISTS idx_fund_accounts_user ON fund_accounts(user_id)`,
   `CREATE TABLE IF NOT EXISTS wool_records (
     id BIGSERIAL PRIMARY KEY,
@@ -293,6 +318,22 @@ function createLocalSqliteAdapter(rawDb) {
       "ALTER TABLE daily_snapshots ADD COLUMN daily_expense_cents INTEGER NOT NULL DEFAULT 0;"
     );
   }
+  const fundCols = rawDb.prepare("PRAGMA table_info(fund_accounts)").all();
+  const fundColNames = new Set(fundCols.map((c) => c.name));
+  const fundColDefs = [
+    ["ticker", "TEXT NOT NULL DEFAULT ''"],
+    ["shares", "REAL NOT NULL DEFAULT 0"],
+    ["quote_nav_micros", "INTEGER NOT NULL DEFAULT 0"],
+    ["quote_change_pct", "REAL NOT NULL DEFAULT 0"],
+    ["quote_source", "TEXT NOT NULL DEFAULT ''"],
+    ["quote_updated_at", "TEXT NOT NULL DEFAULT ''"],
+    ["auto_sync", "INTEGER NOT NULL DEFAULT 0"],
+  ];
+  for (const [colName, colDef] of fundColDefs) {
+    if (!fundColNames.has(colName)) {
+      rawDb.exec(`ALTER TABLE fund_accounts ADD COLUMN ${colName} ${colDef};`);
+    }
+  }
   return {
     dialect: "sqlite",
     raw: rawDb,
@@ -336,10 +377,11 @@ async function createTursoAdapter(url, authToken) {
     ["PRAGMA foreign_keys = ON", ...SQLITE_DDL].map((sql) => ({ sql, args: [] })),
     "write"
   );
-  const [info, userInfo, snapInfo] = await Promise.all([
+  const [info, userInfo, snapInfo, fundInfo] = await Promise.all([
     client.execute("PRAGMA table_info(credit_accounts)"),
     client.execute("PRAGMA table_info(users)"),
     client.execute("PRAGMA table_info(daily_snapshots)"),
+    client.execute("PRAGMA table_info(fund_accounts)"),
   ]);
   const migs = [];
   if (!info.rows.some((r) => r.name === "remaining_limit_cents")) {
@@ -362,6 +404,24 @@ async function createTursoAdapter(url, authToken) {
       sql: "ALTER TABLE daily_snapshots ADD COLUMN daily_expense_cents INTEGER NOT NULL DEFAULT 0",
       args: [],
     });
+  }
+  const tursoFundCols = new Set(fundInfo.rows.map((r) => r.name));
+  const tursoFundDefs = [
+    ["ticker", "TEXT NOT NULL DEFAULT ''"],
+    ["shares", "REAL NOT NULL DEFAULT 0"],
+    ["quote_nav_micros", "INTEGER NOT NULL DEFAULT 0"],
+    ["quote_change_pct", "REAL NOT NULL DEFAULT 0"],
+    ["quote_source", "TEXT NOT NULL DEFAULT ''"],
+    ["quote_updated_at", "TEXT NOT NULL DEFAULT ''"],
+    ["auto_sync", "INTEGER NOT NULL DEFAULT 0"],
+  ];
+  for (const [colName, colDef] of tursoFundDefs) {
+    if (!tursoFundCols.has(colName)) {
+      migs.push({
+        sql: `ALTER TABLE fund_accounts ADD COLUMN ${colName} ${colDef}`,
+        args: [],
+      });
+    }
   }
   if (migs.length > 0) {
     await client.batch(migs, "write");
