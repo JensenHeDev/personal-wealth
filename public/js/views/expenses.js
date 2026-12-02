@@ -90,6 +90,25 @@ export function renderExpensesTab(container) {
       : 0;
   const budgetRemainingCents = budgetCents - selectedMonthTotalCents;
 
+  // 当前月月底预测：已花 + 日常日均 × 剩余天数
+  let budgetForecastHtml = "";
+  if (budgetCents > 0 && activeMonth === today.slice(0, 7)) {
+    const [yy, mm] = activeMonth.split("-").map(Number);
+    const totalDaysInMonth = yy && mm ? new Date(yy, mm, 0).getDate() : 30;
+    const remainDays = Math.max(0, totalDaysInMonth - divisorDays);
+    const projectedCents = selectedMonthTotalCents + selectedMonthAvgCents * remainDays;
+    const projectedDiff = budgetCents - projectedCents;
+    budgetForecastHtml = `
+      <div class="text-subtle num" style="font-size:11.5px;margin-top:6px;">
+        预计月底 ${formatMoney(projectedCents, { masked })} · ${
+          projectedDiff >= 0
+            ? `预计结余 <span style="color:var(--gain);">${formatMoney(projectedDiff, { masked })}</span>`
+            : `预计超支 <span class="text-loss">${formatMoney(Math.abs(projectedDiff), { masked })}</span>`
+        }
+      </div>
+    `;
+  }
+
   const sortedCats = Object.entries(catSums).sort((a, b) => b[1] - a[1]);
   const barShades =
     state.theme === "dark"
@@ -186,6 +205,7 @@ export function renderExpensesTab(container) {
                   selectedMonthTotalCents >= budgetCents * 0.85 ? "high" : ""
                 }" style="width:${budgetUsedPct}%"></div>
               </div>
+              ${budgetForecastHtml}
             `
             : `
               <div style="margin-top:10px;">

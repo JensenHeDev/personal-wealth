@@ -24,97 +24,128 @@ export function openQuickCheckinModal() {
           <button type="button" class="btn btn-ghost btn-sm" id="modal-close">${icons.close}</button>
         </div>
         <form id="quick-form">
-          <div style="font-size:12px;font-weight:600;color:var(--muted);margin-bottom:8px;">
-            资金与理财账户（单位：元）
-          </div>
-          <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:18px;">
-            ${fundAccounts
-              .map((f) => {
-                const hasPnl = f.category === "stock" || f.category === "fund";
-                return `
-                  <div style="display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:10px;align-items:center;">
-                    <div style="font-size:13px;font-weight:500;">
-                      ${escapeHtml(f.name)}
-                      <span class="text-subtle" style="font-size:11.5px;font-weight:400;">(${escapeHtml(
-                        FUND_CATEGORY_LABELS[f.category]
-                      )})</span>
-                    </div>
-                    <div>
-                      <input class="input input-sm num" data-qfund-bal="${
-                        f.id
-                      }" value="${centsToInputYuan(f.balance_cents)}" placeholder="当前余额" />
-                    </div>
-                    <div>
-                      ${
-                        hasPnl
-                          ? `<input class="input input-sm num" data-qfund-pnl="${
-                              f.id
-                            }" value="${centsToInputYuan(
-                              f.daily_pnl_cents
-                            )}" placeholder="当日盈亏(可正负)" />`
-                          : `<span class="text-subtle" style="font-size:12px;padding-left:6px;">无当日盈亏</span>`
-                      }
-                    </div>
+          ${(() => {
+            const manualFunds = fundAccounts.filter(
+              (f) => !(Number(f.auto_sync) === 1 && f.ticker && Number(f.shares) > 0)
+            );
+            const autoFunds = fundAccounts.filter(
+              (f) => Number(f.auto_sync) === 1 && f.ticker && Number(f.shares) > 0
+            );
+            const renderQuickFundRow = (f) => {
+              const hasPnl = f.category === "stock" || f.category === "fund";
+              return `
+                <div style="display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:10px;align-items:center;">
+                  <div style="font-size:13px;font-weight:500;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escapeHtml(
+                    f.name
+                  )}">
+                    ${escapeHtml(f.name)}
+                    <span class="text-subtle" style="font-size:11.5px;font-weight:400;">(${escapeHtml(
+                      FUND_CATEGORY_LABELS[f.category]
+                    )})</span>
                   </div>
-                `;
-              })
-              .join("")}
-          </div>
-
-          <div style="font-size:12px;font-weight:600;color:var(--muted);margin-bottom:8px;">
-            信用付 / 负债（信用卡填云闪付剩余额度，花呗/白条填当前欠款 · 单位：元）
-          </div>
-          <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:16px;">
-            ${creditAccounts
-              .map((c) => {
-                const isCard = c.category === "credit_card";
-                return `
-                <div style="display:grid;grid-template-columns:1.25fr 0.95fr 1.1fr;gap:10px;align-items:center;">
-                  <div style="font-size:13px;font-weight:500;">
-                    ${escapeHtml(c.bank_or_platform)}
-                    ${
-                      c.card_alias && c.card_alias !== c.bank_or_platform
-                        ? `<span class="text-subtle" style="font-size:11.5px;font-weight:400;">· ${escapeHtml(
-                            c.card_alias
-                          )}</span>`
-                        : ""
-                    }
-                    <span class="pill pill-neutral" style="padding:1px 6px;font-size:10.5px;margin-left:4px;">
-                      ${isCard ? "填剩余额度" : "填欠款"}
-                    </span>
+                  <div>
+                    <input class="input input-sm num" data-qfund-bal="${
+                      f.id
+                    }" value="${centsToInputYuan(f.balance_cents)}" placeholder="当前余额" />
                   </div>
                   <div>
                     ${
-                      isCard
-                        ? `<input class="input input-sm num" data-qcredit-rem="${
-                            c.id
-                          }" data-qcredit-limit="${
-                            c.credit_limit_cents
+                      hasPnl
+                        ? `<input class="input input-sm num" data-qfund-pnl="${
+                            f.id
                           }" value="${centsToInputYuan(
-                            c.remaining_limit_cents
-                          )}" placeholder="剩余可用额度" />`
-                        : `<input class="input input-sm num" data-qcredit-debt="${
-                            c.id
-                          }" value="${centsToInputYuan(
-                            c.current_debt_cents
-                          )}" placeholder="当前欠款" />`
+                            f.daily_pnl_cents
+                          )}" placeholder="当日盈亏(可正负)" />`
+                        : `<span class="text-subtle" style="font-size:12px;padding-left:6px;">无当日盈亏</span>`
                     }
                   </div>
-                  <div class="text-subtle num" style="font-size:12px;padding-left:4px;" data-qcredit-preview="${
-                    c.id
-                  }">
-                    ${
-                      isCard
-                        ? `授信 ${formatMoney(c.credit_limit_cents)} → 欠款 <strong class="${
-                            c.current_debt_cents > 0 ? "text-loss" : ""
-                          }">${formatMoney(c.current_debt_cents)}</strong>`
-                        : "直接计入欠款"
-                    }
-                  </div>
-                </div>`;
-              })
-              .join("")}
-          </div>
+                </div>
+              `;
+            };
+            return `
+              <div style="font-size:12px;font-weight:600;color:var(--muted);margin-bottom:8px;">
+                手动资金与现金账户（${manualFunds.length} 个 · 单位：元）
+              </div>
+              <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:18px;">
+                ${
+                  manualFunds.length > 0
+                    ? manualFunds.map(renderQuickFundRow).join("")
+                    : `<div class="text-subtle" style="font-size:12px;">全部投资账户均已开启自动行情同步。</div>`
+                }
+              </div>
+
+              <div style="font-size:12px;font-weight:600;color:var(--muted);margin-bottom:8px;">
+                信用付 / 负债（信用卡填云闪付剩余额度，花呗/白条填当前欠款 · 单位：元）
+              </div>
+              <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:16px;">
+                ${creditAccounts
+                  .map((c) => {
+                    const isCard = c.category === "credit_card";
+                    return `
+                    <div style="display:grid;grid-template-columns:1.25fr 0.95fr 1.1fr;gap:10px;align-items:center;">
+                      <div style="font-size:13px;font-weight:500;">
+                        ${escapeHtml(c.bank_or_platform)}
+                        ${
+                          c.card_alias && c.card_alias !== c.bank_or_platform
+                            ? `<span class="text-subtle" style="font-size:11.5px;font-weight:400;">· ${escapeHtml(
+                                c.card_alias
+                              )}</span>`
+                            : ""
+                        }
+                        <span class="pill pill-neutral" style="padding:1px 6px;font-size:10.5px;margin-left:4px;">
+                          ${isCard ? "填剩余额度" : "填欠款"}
+                        </span>
+                      </div>
+                      <div>
+                        ${
+                          isCard
+                            ? `<input class="input input-sm num" data-qcredit-rem="${
+                                c.id
+                              }" data-qcredit-limit="${
+                                c.credit_limit_cents
+                              }" value="${centsToInputYuan(
+                                c.remaining_limit_cents
+                              )}" placeholder="剩余可用额度" />`
+                            : `<input class="input input-sm num" data-qcredit-debt="${
+                                c.id
+                              }" value="${centsToInputYuan(
+                                c.current_debt_cents
+                              )}" placeholder="当前欠款" />`
+                        }
+                      </div>
+                      <div class="text-subtle num" style="font-size:12px;padding-left:4px;" data-qcredit-preview="${
+                        c.id
+                      }">
+                        ${
+                          isCard
+                            ? `授信 ${formatMoney(c.credit_limit_cents)} → 欠款 <strong class="${
+                                c.current_debt_cents > 0 ? "text-loss" : ""
+                              }">${formatMoney(c.current_debt_cents)}</strong>`
+                            : "直接计入欠款"
+                        }
+                      </div>
+                    </div>`;
+                  })
+                  .join("")}
+              </div>
+
+              ${
+                autoFunds.length > 0
+                  ? `<details style="margin-bottom:14px;padding:10px 12px;border-radius:var(--radius-md);background:var(--surface-subtle);border:1px solid var(--border);">
+                      <summary style="cursor:pointer;font-size:12.5px;font-weight:500;color:var(--ink-secondary);display:flex;align-items:center;justify-content:space-between;list-style:none;">
+                        <span>已开启自动行情同步的持仓（${autoFunds.length} 只，默认折叠 · 点击展开手动微调）</span>
+                        <button type="button" class="btn btn-secondary btn-sm" id="btn-quick-sync-market" style="padding:3px 9px;font-size:11.5px;">
+                          ${icons.refresh} 同步行情
+                        </button>
+                      </summary>
+                      <div style="display:flex;flex-direction:column;gap:8px;margin-top:12px;">
+                        ${autoFunds.map(renderQuickFundRow).join("")}
+                      </div>
+                    </details>`
+                  : ""
+              }
+            `;
+          })()}
 
           <label style="display:flex;align-items:center;gap:8px;font-size:13px;color:var(--ink-secondary);cursor:pointer;">
             <input type="checkbox" id="quick-save-snap" checked />
@@ -133,6 +164,26 @@ export function openQuickCheckinModal() {
   `;
 
   bindModalDismiss();
+
+  const quickSyncBtn = document.getElementById("btn-quick-sync-market");
+  if (quickSyncBtn) {
+    quickSyncBtn.addEventListener("click", async (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      quickSyncBtn.disabled = true;
+      quickSyncBtn.textContent = "同步中…";
+      try {
+        const res = await apiFetch("/api/market/sync", { method: "POST", body: { force: true } });
+        showToast(`已同步 ${res.synced}/${res.total} 只持仓最新行情`);
+        await appActions.refreshDashboard();
+        openQuickCheckinModal();
+      } catch (err) {
+        showToast(err.message, true);
+        quickSyncBtn.disabled = false;
+        quickSyncBtn.innerHTML = `${icons.refresh} 同步行情`;
+      }
+    });
+  }
 
   modalRoot.querySelectorAll("[data-qcredit-rem]").forEach((inp) => {
     inp.addEventListener("input", () => {
@@ -475,19 +526,67 @@ export function openFundModal(existing = null) {
       return;
     }
 
+    const reqPayload = {
+      id: existing?.id,
+      category: selectedCat,
+      name: finalName,
+      balance_yuan: fd.get("balance_yuan"),
+      daily_pnl_yuan: fd.get("daily_pnl_yuan"),
+      auto_sync: autoSyncCheck.checked,
+      ticker: tickerInput.value.trim(),
+      shares: sharesInput.value ? Number(sharesInput.value) : 0,
+    };
+
+    // 手动账户且非「保存并继续」时：0 延迟乐观上屏保存
+    if (!shouldContinue && !reqPayload.auto_sync && state.dashboard?.fundAccounts) {
+      const balCents = parseYuanPreviewCents(reqPayload.balance_yuan);
+      const pnlCents =
+        selectedCat === "stock" || selectedCat === "fund"
+          ? parseYuanPreviewCents(reqPayload.daily_pnl_yuan) ?? 0
+          : 0;
+      if (balCents !== null && balCents >= 0) {
+        const prevFunds = [...state.dashboard.fundAccounts];
+        const optRow = {
+          id: isEdit ? existing.id : -Date.now(),
+          category: selectedCat,
+          name: finalName,
+          balance_cents: balCents,
+          daily_pnl_cents: pnlCents,
+          ticker: "",
+          shares: 0,
+          auto_sync: 0,
+          updated_at: new Date().toISOString().slice(0, 16).replace("T", " "),
+        };
+        state.dashboard.fundAccounts = isEdit
+          ? prevFunds.map((f) => (f.id === existing.id ? { ...f, ...optRow } : f))
+          : [optRow, ...prevFunds];
+        closeModal();
+        showToast(isEdit ? "资金账户已更新" : "已添加资金账户");
+        if (state.activeTab === "accounts") {
+          const tabEl = document.getElementById("tab-content");
+          if (tabEl) {
+            import("../views/accounts.js").then(({ renderAccountsTab }) => renderAccountsTab(tabEl));
+          }
+        }
+        try {
+          await apiFetch("/api/fund-accounts", {
+            method: isEdit ? "PUT" : "POST",
+            body: reqPayload,
+          });
+          await appActions.refreshDashboard();
+        } catch (err) {
+          state.dashboard.fundAccounts = prevFunds;
+          showToast(err.message, true);
+          await appActions.refreshDashboard();
+        }
+        return;
+      }
+    }
+
     try {
       await apiFetch("/api/fund-accounts", {
         method: isEdit ? "PUT" : "POST",
-        body: {
-          id: existing?.id,
-          category: selectedCat,
-          name: finalName,
-          balance_yuan: fd.get("balance_yuan"),
-          daily_pnl_yuan: fd.get("daily_pnl_yuan"),
-          auto_sync: autoSyncCheck.checked,
-          ticker: tickerInput.value.trim(),
-          shares: sharesInput.value ? Number(sharesInput.value) : 0,
-        },
+        body: reqPayload,
       });
       if (shouldContinue && !isEdit) {
         showToast(`已添加「${finalName}」，可继续录入下一只`);
@@ -785,16 +884,54 @@ export function openCreditModal(existing = null) {
       payloadBody.current_debt_yuan = fd.get("current_debt_yuan");
     }
 
+    // 信用账户 0 延迟乐观上屏保存
+    const prevCredits = state.dashboard?.creditAccounts ? [...state.dashboard.creditAccounts] : [];
+    if (state.dashboard?.creditAccounts) {
+      const limitCents =
+        selectedCat === "credit_card"
+          ? Math.max(0, parseYuanPreviewCents(payloadBody.credit_limit_yuan) ?? 0)
+          : 0;
+      const remCents =
+        selectedCat === "credit_card"
+          ? Math.max(0, parseYuanPreviewCents(payloadBody.remaining_limit_yuan) ?? 0)
+          : 0;
+      const debtCents =
+        selectedCat === "credit_card"
+          ? Math.max(0, limitCents - remCents)
+          : Math.max(0, parseYuanPreviewCents(payloadBody.current_debt_yuan) ?? 0);
+      const optRow = {
+        id: isEdit ? existing.id : -Date.now(),
+        category: selectedCat,
+        bank_or_platform: finalBank,
+        card_alias: String(payloadBody.card_alias || "").trim(),
+        credit_limit_cents: limitCents,
+        remaining_limit_cents: remCents,
+        current_debt_cents: debtCents,
+      };
+      state.dashboard.creditAccounts = isEdit
+        ? prevCredits.map((c) => (c.id === existing.id ? { ...c, ...optRow } : c))
+        : [...prevCredits, optRow];
+    }
+
+    closeModal();
+    showToast(isEdit ? "信用账户已更新" : "已添加信用账户");
+    if (state.activeTab === "accounts") {
+      const tabEl = document.getElementById("tab-content");
+      if (tabEl) {
+        import("../views/accounts.js").then(({ renderAccountsTab }) => renderAccountsTab(tabEl));
+      }
+    }
+
     try {
       await apiFetch("/api/credit-accounts", {
         method: isEdit ? "PUT" : "POST",
         body: payloadBody,
       });
-      closeModal();
-      showToast(isEdit ? "信用账户已更新" : "已添加信用账户");
       await appActions.refreshDashboard();
     } catch (err) {
-      errEl.innerHTML = `<div class="error-box">${escapeHtml(err.message)}</div>`;
+      if (state.dashboard) state.dashboard.creditAccounts = prevCredits;
+      showToast(err.message, true);
+      await appActions.refreshDashboard();
     }
   });
 }
