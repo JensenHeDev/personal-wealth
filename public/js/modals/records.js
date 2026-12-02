@@ -5,6 +5,7 @@ import {
   WOOL_TYPE_LABELS,
   centsToInputYuan,
   escapeHtml,
+  parseYuanPreviewCents,
 } from "../format.js";
 import { icons } from "../icons.js";
 import { appActions, state } from "../state.js";
@@ -291,23 +292,71 @@ export function openExpenseModal(existing = null, defaultDate = "") {
     const fd = new FormData(e.target);
     const errEl = document.getElementById("modal-err");
     errEl.innerHTML = "";
+    const payload = {
+      id: existing?.id,
+      expense_date: String(fd.get("expense_date") || ""),
+      category: String(fd.get("category") || "other"),
+      amount_yuan: String(fd.get("amount_yuan") || "").trim(),
+      note: String(fd.get("note") || "").trim(),
+      is_large: fd.get("is_large") === "on",
+    };
+    const previewCents = parseYuanPreviewCents(payload.amount_yuan);
+    if (previewCents === null || previewCents <= 0) {
+      errEl.innerHTML = `<div class="error-box">请输入大于 0 的有效消费金额</div>`;
+      return;
+    }
+
+    const prevRecords = state.dashboard?.expenseRecords ? [...state.dashboard.expenseRecords] : [];
+    if (state.dashboard?.expenseRecords) {
+      if (isEdit) {
+        state.dashboard.expenseRecords = prevRecords.map((r) =>
+          r.id === existing.id
+            ? {
+                ...r,
+                expense_date: payload.expense_date,
+                category: payload.category,
+                amount_cents: previewCents,
+                note: payload.note,
+                is_large: payload.is_large ? 1 : 0,
+              }
+            : r
+        );
+      } else {
+        state.dashboard.expenseRecords = [
+          {
+            id: -Date.now(),
+            expense_date: payload.expense_date,
+            category: payload.category,
+            amount_cents: previewCents,
+            note: payload.note,
+            is_large: payload.is_large ? 1 : 0,
+          },
+          ...prevRecords,
+        ];
+      }
+    }
+
+    closeModal();
+    showToast(isEdit ? "消费记录已更新" : "已记一笔消费");
+    if (state.activeTab === "expenses") {
+      const tabEl = document.getElementById("tab-content");
+      if (tabEl) {
+        import("../views/expenses.js").then(({ renderExpensesTab }) => renderExpensesTab(tabEl));
+      }
+    }
+
     try {
       await apiFetch("/api/expenses", {
         method: isEdit ? "PUT" : "POST",
-        body: {
-          id: existing?.id,
-          expense_date: fd.get("expense_date"),
-          category: fd.get("category"),
-          amount_yuan: fd.get("amount_yuan"),
-          note: fd.get("note"),
-          is_large: fd.get("is_large") === "on",
-        },
+        body: payload,
       });
-      closeModal();
-      showToast(isEdit ? "消费记录已更新" : "已记一笔消费");
       await appActions.refreshDashboard();
     } catch (err) {
-      errEl.innerHTML = `<div class="error-box">${escapeHtml(err.message)}</div>`;
+      if (state.dashboard) {
+        state.dashboard.expenseRecords = prevRecords;
+      }
+      showToast(err.message, true);
+      await appActions.refreshDashboard();
     }
   });
 }

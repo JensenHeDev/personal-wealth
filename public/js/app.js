@@ -28,7 +28,18 @@ async function toggleValuationMode(mode) {
 async function refreshDashboard() {
   try {
     state.dashboard = await apiFetch("/api/dashboard");
-    render();
+    if (state.authenticated && document.getElementById("tab-content")) {
+      const snapBtn = document.getElementById("btn-save-snapshot");
+      if (snapBtn && state.dashboard?.metrics) {
+        const hasToday = Boolean(state.dashboard.metrics.hasTodaySnapshot);
+        snapBtn.innerHTML = `${hasToday ? icons.check : icons.camera}<span>${
+          hasToday ? "更新今日快照" : "记录今日快照"
+        }</span>`;
+      }
+      mountActiveTab(false);
+    } else {
+      render();
+    }
   } catch (err) {
     if (err.status === 401) {
       state.authenticated = false;
