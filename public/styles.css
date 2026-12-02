@@ -2885,21 +2885,44 @@ button,
     white-space: nowrap;
   }
 
-  /* 5. 单条持仓行左右对齐，消除左侧大片空白 */
+  /* 5. 单条持仓行左右对齐，锁定卡片宽度绝不撑破右边框 */
+  .page-container > *,
+  .grid-2 > *,
+  .grid-3 > *,
+  .grid-4 > *,
+  .card {
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: clip;
+  }
+
   .account-row {
     flex-direction: column;
     align-items: stretch;
     gap: 8px;
     padding: 12px 2px;
+    min-width: 0;
   }
 
   .account-main {
     flex: none;
     width: 100%;
+    min-width: 0;
+  }
+
+  .account-name {
+    min-width: 0;
+    max-width: 100%;
+    width: 100%;
   }
 
   .acc-name-text {
-    max-width: calc(100% - 82px);
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .account-right {
