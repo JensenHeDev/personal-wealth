@@ -209,7 +209,7 @@ export function renderWoolTab(container) {
           ? `<div class="empty-box">${
               filterDate ? `${escapeHtml(filterDate)} 暂无薅羊毛记录` : "暂无薅羊毛记录，点击右上角「新增羊毛记录」开始记一笔。"
             }</div>`
-          : `<div class="table-wrap">
+          : `<div class="table-wrap scroll-box">
               <table class="clean-table">
                 <thead>
                   <tr>
@@ -225,7 +225,7 @@ export function renderWoolTab(container) {
                   </tr>
                 </thead>
                 <tbody>
-                  ${pageMeta.items
+                  ${filtered
                     .map((w) => {
                       const statusBadge =
                         w.status === "sold"
@@ -294,7 +294,11 @@ export function renderWoolTab(container) {
                 </tbody>
               </table>
             </div>
-            ${renderPaginationHtml(pageMeta, "wool")}`
+            ${
+              filtered.length > 6
+                ? `<div class="scroll-hint num"><span>共 ${filtered.length} 条羊毛记录</span><span>框内上下滑动查看全部</span></div>`
+                : ""
+            }`
       }
     </section>
   `;

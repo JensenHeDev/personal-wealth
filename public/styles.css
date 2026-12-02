@@ -2037,3 +2037,61 @@ button,
     transition: none !important;
   }
 }
+
+/* ========================= 6. 定高内部滑动框、吸顶表头与极简细滚动条 ========================= */
+.scroll-box {
+  max-height: 410px;
+  overflow-y: auto;
+  overflow-x: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+.scroll-box-accounts {
+  max-height: 455px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 4px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+.scroll-box::-webkit-scrollbar,
+.scroll-box-accounts::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.scroll-box::-webkit-scrollbar-track,
+.scroll-box-accounts::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.scroll-box::-webkit-scrollbar-thumb,
+.scroll-box-accounts::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 999px;
+}
+
+.scroll-box:hover::-webkit-scrollbar-thumb,
+.scroll-box-accounts:hover::-webkit-scrollbar-thumb {
+  background: var(--subtle);
+}
+
+.scroll-box .clean-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--surface);
+  box-shadow: inset 0 -1px 0 var(--border);
+}
+
+.scroll-hint {
+  margin-top: 10px;
+  font-size: 11.5px;
+  color: var(--subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}

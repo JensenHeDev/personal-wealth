@@ -270,7 +270,7 @@ export function renderExpensesTab(container) {
                 ? `${escapeHtml(filterDate)} 暂无消费记录`
                 : `${escapeHtml(activeMonth)} 暂无消费记录，点击右上角「记一笔消费」开始记录。`
             }</div>`
-          : `<div class="table-wrap">
+          : `<div class="table-wrap scroll-box">
               <table class="clean-table">
                 <thead>
                   <tr>
@@ -282,7 +282,7 @@ export function renderExpensesTab(container) {
                   </tr>
                 </thead>
                 <tbody>
-                  ${pageMeta.items
+                  ${displayedRecords
                     .map(
                       (r) => `
                     <tr>
@@ -321,7 +321,11 @@ export function renderExpensesTab(container) {
                 </tbody>
               </table>
             </div>
-            ${renderPaginationHtml(pageMeta, "exp")}`
+            ${
+              displayedRecords.length > 6
+                ? `<div class="scroll-hint num"><span>共 ${displayedRecords.length} 条消费记录</span><span>框内上下滑动查看全部</span></div>`
+                : ""
+            }`
       }
     </section>
   `;

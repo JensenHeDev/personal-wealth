@@ -44,13 +44,8 @@ export function renderAccountsTab(container) {
       ? Math.min(100, Math.round((metrics.totalDebtCents / metrics.totalCreditLimitCents) * 100))
       : 0;
 
-  const fundPageMeta = paginateList(filteredFunds, state.accountsFundPage, 5);
-  state.accountsFundPage = fundPageMeta.page;
-  const visibleFunds = fundPageMeta.items;
-  const visibleCreditCards =
-    !state.accountsCreditsExpanded && creditCards.length > 6
-      ? creditCards.slice(0, 6)
-      : creditCards;
+  const visibleFunds = filteredFunds;
+  const visibleCreditCards = creditCards;
 
   const QUOTE_SOURCE_LABELS = {
     tencent: "腾讯行情",
@@ -156,7 +151,7 @@ export function renderAccountsTab(container) {
           )}" placeholder="搜名称/代码 (/)" />
         </div>
 
-        <div class="account-list" style="flex:1;">
+        <div class="account-list scroll-box-accounts" style="flex:1;">
           ${visibleFunds.length === 0 ? `<div class="empty-box" style="padding:24px;">未找到匹配的资金/理财账户</div>` : visibleFunds
             .map((f) => {
               const hasPnl = f.category === "stock" || f.category === "fund";
@@ -233,11 +228,15 @@ export function renderAccountsTab(container) {
             })
             .join("")}
         </div>
-        ${renderPaginationHtml(fundPageMeta, "acc-fund")}
+        ${
+          filteredFunds.length > 5
+            ? `<div class="scroll-hint num"><span>共 ${filteredFunds.length} 个账户</span><span>框内上下滑动查看全部</span></div>`
+            : ""
+        }
       </section>
 
       <!-- 右栏：信用付 / 负债 -->
-      <section class="card">
+      <section class="card" style="display:flex;flex-direction:column;">
         <div class="card-header">
           <div>
             <h2 class="card-title">信用付 / 负债</h2>
@@ -260,6 +259,7 @@ export function renderAccountsTab(container) {
           </button>
         </div>
 
+        <div class="scroll-box-accounts" style="flex:1;">
         <div style="font-size:12px;font-weight:600;color:var(--muted);margin-bottom:4px;">
           信用卡（填授权额度与云闪付剩余额度，自动计算欠款）
         </div>
@@ -335,20 +335,7 @@ export function renderAccountsTab(container) {
                     `;
                   })
                   .join("")}
-              </div>
-              ${
-                creditCards.length > 6
-                  ? `<div style="margin:-10px 0 18px;text-align:center;">
-                      <button type="button" class="btn btn-secondary btn-sm" id="btn-toggle-credits-expand">
-                        ${
-                          state.accountsCreditsExpanded
-                            ? "收起信用卡列表"
-                            : `展开全部 ${creditCards.length} 张信用卡（还有 ${creditCards.length - 6} 张）`
-                        }
-                      </button>
-                    </div>`
-                  : ""
-              }`
+              </div>`
         }
 
         <div style="font-size:12px;font-weight:600;color:var(--muted);margin-bottom:6px;">
@@ -392,6 +379,7 @@ export function renderAccountsTab(container) {
             )
             .join("")}
         </div>
+        </div>
       </section>
     </div>
   `;
@@ -422,14 +410,8 @@ export function renderAccountsTab(container) {
     });
   }
 
-  bindPaginationEvents(container, "acc-fund", fundPageMeta, (nextPage) => {
-    state.accountsFundPage = nextPage;
-    renderAccountsTab(container);
-  });
-
   bindImeSafeSearch(container.querySelector("#acc-fund-search"), (val, pos) => {
     state.accountsFundSearch = val;
-    state.accountsFundPage = 1;
     renderAccountsTab(container);
     const nextInput = container.querySelector("#acc-fund-search");
     if (nextInput) {
@@ -438,18 +420,9 @@ export function renderAccountsTab(container) {
     }
   });
 
-  const toggleCreditsBtn = container.querySelector("#btn-toggle-credits-expand");
-  if (toggleCreditsBtn) {
-    toggleCreditsBtn.addEventListener("click", () => {
-      state.accountsCreditsExpanded = !state.accountsCreditsExpanded;
-      renderAccountsTab(container);
-    });
-  }
-
   container.querySelectorAll("[data-acc-cat]").forEach((btn) => {
     btn.addEventListener("click", () => {
       state.accountCategoryFilter = btn.getAttribute("data-acc-cat") || "all";
-      state.accountsFundPage = 1;
       renderAccountsTab(container);
     });
   });

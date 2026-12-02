@@ -164,7 +164,7 @@ export function renderStockpileTab(container) {
                 ? `未找到包含「${escapeHtml(state.stockpileSearch)}」的囤货物品`
                 : "暂无囤货记录，点击右上角「添加囤货物品」录入你的库存与估值。"
             }</div>`
-          : `<div class="table-wrap">
+          : `<div class="table-wrap scroll-box">
               <table class="clean-table">
                 <thead>
                   <tr>
@@ -180,7 +180,7 @@ export function renderStockpileTab(container) {
                   </tr>
                 </thead>
                 <tbody>
-                  ${pageMeta.items
+                  ${filteredStock
                     .map((item) => {
                       const rowCost = item.rowCost;
                       const rowMarket = item.rowMarket;
@@ -230,7 +230,11 @@ export function renderStockpileTab(container) {
                 </tbody>
               </table>
             </div>
-            ${renderPaginationHtml(pageMeta, "stock")}`
+            ${
+              filteredStock.length > 6
+                ? `<div class="scroll-hint num"><span>共 ${filteredStock.length} 项囤货</span><span>框内上下滑动查看全部</span></div>`
+                : ""
+            }`
       }
     </section>
   `;

@@ -495,7 +495,7 @@ export function renderOverviewTab(container) {
                   : ""
               }
             </div>
-            <div class="table-wrap">
+            <div class="table-wrap scroll-box">
               <table class="clean-table table-compact">
                 <thead>
                   <tr>
@@ -512,7 +512,7 @@ export function renderOverviewTab(container) {
                   </tr>
                 </thead>
                 <tbody>
-                  ${pagedSnapshots
+                  ${filteredSnapshots
                     .map(
                       (s) => `
                     <tr>
@@ -592,22 +592,8 @@ export function renderOverviewTab(container) {
               </table>
             </div>
             ${
-              totalSnapshotPages > 1
-                ? `<div class="pagination-bar">
-                    <span class="text-subtle num">显示第 ${pageStartIdx + 1}–${Math.min(
-                      pageStartIdx + SNAPSHOT_PAGE_SIZE,
-                      totalFilteredSnapshots
-                    )} 条，共 ${totalFilteredSnapshots} 条</span>
-                    <div class="pagination-actions">
-                      <button type="button" class="btn btn-secondary btn-sm" id="btn-snap-prev" ${
-                        state.snapshotPage <= 1 ? "disabled" : ""
-                      }>上一页</button>
-                      <span class="pagination-indicator num">第 ${state.snapshotPage} / ${totalSnapshotPages} 页</span>
-                      <button type="button" class="btn btn-secondary btn-sm" id="btn-snap-next" ${
-                        state.snapshotPage >= totalSnapshotPages ? "disabled" : ""
-                      }>下一页</button>
-                    </div>
-                  </div>`
+              filteredSnapshots.length > 6
+                ? `<div class="scroll-hint num"><span>共 ${filteredSnapshots.length} 条快照记录</span><span>框内上下滑动查看全部</span></div>`
                 : ""
             }`
       }
