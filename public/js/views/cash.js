@@ -61,7 +61,7 @@ export async function cashAction(type, tx) {
     const wool = tx.transaction_id.startsWith("perk:");
     Object.assign(state, wool ? {woolFilterDate:"",woolSearch:tx.item_key || "",woolQuickRange:"all",woolStatusFilter:"all",woolPage:1} :
       {stockpileSearch:"",stockFilter:"all",stockpilePage:1});
-    await appActions.navigate(wool ? "wool" : "stockpile");
+    if (!await appActions.navigate(wool ? "wool" : "stockpile")) return;
     const e = state.dashboard.itemEvents?.find(r => r.event_id === tx.transaction_id.split(":")[1]);
     if (e) {
       const rows = wool ? state.dashboard.woolRecords : state.dashboard.stockpileItems;
@@ -79,7 +79,7 @@ export async function cashAction(type, tx) {
   }
   if (tx.transaction_id?.startsWith("inv:")) {
     state.investmentDay = tx.posted_on;
-    await appActions.navigate("accounts");
+    if (!await appActions.navigate("accounts")) return;
     const event = state.dashboard?.investmentEvents?.find(e=>e.event_id===tx.transaction_id.slice(4));
     const target = event && document.querySelector(`[data-invest="${event.fund_id}"]`);
     if (target) { target.dataset.jumpDay = tx.posted_on; target.click(); }

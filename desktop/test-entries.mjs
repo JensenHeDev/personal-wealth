@@ -367,19 +367,19 @@ export async function checkEntryPages(win, runInPage, pressKey, setViewport) {
     const type = path.endsWith(".js") ? "text/javascript" : "text/html";
     return new Response(body, { status: body ? 200 : 404, headers: { "Content-Type": type + "; charset=utf-8" } });
   });
-  function androidPort() {
+  function androidPort(savedUrl = "https://unit.invalid") {
     window.Capacitor = { getPlatform: () => "android" };
     window.requests = [];
     window.LedgerPort = {
       postMessage(raw) {
         const { id, action, url } = JSON.parse(raw);
         window.requests.push({ action, url });
-        const value = action === "init" ? "https://unit.invalid" : null;
+        const value = action === "init" ? savedUrl : null;
         this.onmessage({ data: JSON.stringify({ id, ok: true, value }) });
       },
     };
   }
-  await driver.sendCommand("Page.addScriptToEvaluateOnNewDocument", { source: "(" + androidPort + ")()" });
+  const port = await driver.sendCommand("Page.addScriptToEvaluateOnNewDocument", { source: "(" + androidPort + ")()" });
   await win.loadURL(local);
   await setViewport(320, 640);
   await runInPage(async () => {
@@ -394,15 +394,24 @@ export async function checkEntryPages(win, runInPage, pressKey, setViewport) {
   await runInPage(async () => {
     await until(() => window.requests.length === 2, "Android 回车未通过用户激活校验");
     check(window.requests[1].action === "openService" && window.requests[1].url === "https://unit.invalid/ledger",
-      "Android 外部打开请求错误");
-    check(localStorage.getItem("personal_ledger_server_url") === window.requests[1].url, "外部打开后未保存");
+      "Android 应用内打开请求错误");
+    check(!localStorage.getItem("personal_ledger_server_url"), "连接页提前保存了未经确认的地址");
+    window.LedgerPort.onmessage({data:JSON.stringify({event:"connection-error",id:2})});
+    check($("#err").textContent && !$("#btn-go").disabled, "加载失败后连接入口不可用");
   });
   assert.equal(win.webContents.getURL(), local);
+  // Since Android 3.0.1 the native window, not the connection page, persists
+  // the service on page commit and supplies it on the next init.
+  const saved = await win.webContents.executeJavaScript("window.requests[1].url");
+  await driver.sendCommand("Page.removeScriptToEvaluateOnNewDocument", port);
+  await driver.sendCommand("Page.addScriptToEvaluateOnNewDocument", {
+    source: "(" + androidPort + ")(" + JSON.stringify(saved) + ")",
+  });
   await win.loadURL(local);
   await runInPage(() => {
     check($("#server-url").value === "https://unit.invalid/ledger" && window.requests.length === 1,
       "Android 重新进入时没有保留地址或发起了自动跳转");
   });
-  console.log("PASS  Android 模拟端口、真实页面用户激活、外部打开请求与本地连接页隔离");
+  console.log("PASS  Android 模拟端口、应用内连接、失败重试与原生地址回填");
   driver.detach();
 }

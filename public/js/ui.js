@@ -57,6 +57,21 @@ export function setModalDirty(flag) {
   if (note) note.dataset.dirty = String(modalDirty);
 }
 
+function skipExitAnimation() {
+  return matchMedia("(max-width: 768px), (pointer: coarse), (prefers-reduced-motion: reduce)").matches;
+}
+
+function disposeModal() {
+  const dispose = unmountModal;
+  unmountModal = null;
+  try {
+    dispose?.();
+  } catch {
+    // A failed widget teardown must never leave the whole workspace inert.
+    showToast("弹窗清理未完成，请重新打开后检查", true);
+  }
+}
+
 export function closeModal(immediate = false) {
   activeConfirmClose?.();
   modalDirty = false;
@@ -67,16 +82,20 @@ export function closeModal(immediate = false) {
   }
   const bg = modalRoot.querySelector(".modal-backdrop");
   function finish() {
-    unmountModal?.();
-    unmountModal = null;
+    disposeModal();
     modalRoot.replaceChildren();
     modalCloseTimer = null;
-    appRoot.inert = !!activeConfirmClose;
-    restoreModalFocus?.();
+    modalRoot.inert = appRoot.inert = !!activeConfirmClose;
+    const restore = restoreModalFocus;
     restoreModalFocus = null;
-    document.dispatchEvent(new Event("ledger-modal-closed"));
+    try {
+      restore?.();
+    } finally {
+      document.dispatchEvent(new Event("ledger-modal-closed"));
+    }
   }
-  if (!bg || immediate || matchMedia("(prefers-reduced-motion: reduce)").matches) return finish();
+  // The next touch may arrive before a closing animation or timer runs.
+  if (!bg || immediate || skipExitAnimation()) return finish();
   bg.classList.add("is-closing");
   modalCloseTimer = setTimeout(finish, 115);
 }
@@ -192,11 +211,10 @@ export function confirmDialog({
       bg.querySelector(".confirm-title").removeAttribute("id");
       modalRoot.inert = false;
       appRoot.inert = !!modalRoot.firstElementChild;
-      restore();
+      if (skipExitAnimation()) host.remove();
+      else setTimeout(() => host.remove(), 115);
       resolve(result);
-      setTimeout(() => {
-        host.remove();
-      }, 115);
+      restore();
     }
 
     function onKey(e) {
@@ -250,7 +268,7 @@ window.addEventListener("keydown", (e) => {
 });
 
 export function bindModalDismiss(dispose = null) {
-  unmountModal?.();
+  disposeModal();
   unmountModal = dispose;
   restoreModalFocus ||= rememberFocus();
   appRoot.inert = true;

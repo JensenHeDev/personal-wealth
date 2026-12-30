@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { app, BrowserWindow, nativeTheme } from "electron";
 import { createAppServer } from "../server/index.mjs";
 import { checkDesktopShell, checkEntryPages } from "./test-entries.mjs";
+import { readFileSync } from "node:fs";
+import { checkPhoneTaps } from "./test-navigation.mjs";
 import { checkDailyFlow } from "./test-daily.mjs";
 import { checkPwaInstall, checkPwaOffline } from "./test-pwa.mjs";
 import { checkNativeWindows } from "./test-native.mjs";
@@ -802,6 +804,26 @@ async function runChecks() {
     await runInPage(checkLayout, width);
     console.log("PASS ", width, "×", height);
   }
+  // Offscreen rendering acknowledges touch frames even though the test window
+  // is hidden. A regular hidden BrowserWindow may suspend compositor input.
+  const desktop = win;
+  win = new BrowserWindow({width:375, height:812, useContentSize:true, show:false,
+    webPreferences: {partition:"ui-test", offscreen:true, backgroundThrottling:false}});
+  try {
+    await win.loadURL(origin);
+    await runInPage(async () => until(() => $(".balance-band"), "触摸测试未进入总览"));
+    await checkPhoneTaps(win, runInPage);
+  } finally {
+    win.destroy();
+    win = desktop;
+  }
+  const navigation = readFileSync(new URL("../tests/mobile-navigation.browser.js", import.meta.url), "utf8");
+  const stress = await win.webContents.executeJavaScript(navigation);
+  console.log("PASS  连续切页、更多、重试、返回与草稿", stress);
+  await runInPage(async () => {
+    const { appActions } = await import("/js/state.js");
+    check(await appActions.navigate("overview"), "无法返回总览");
+  });
   await runInPage(checkSettings);
   console.log("PASS  响应式布局与设置弹窗");
   nativeTheme.themeSource = "dark";

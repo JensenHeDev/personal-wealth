@@ -107,6 +107,8 @@ button:focus-visible,a:focus-visible,summary:focus-visible { outline:3px solid v
   .draft-choice small {font-size:12px}
 }
 .workspace .page-container {padding:0 0 50px;max-width:none;width:100%;gap:18px}
+.tab-status {display:grid;justify-items:center;gap:16px;padding:48px 16px;color:var(--ink-secondary);text-align:center}
+.tab-status .btn {min-height:44px}
 .workspace .card {min-width:0;padding:22px;box-shadow:var(--shadow-card)}
 .archive-caption,.panel-top {justify-content:space-between;gap:10px;flex-wrap:wrap}
 .archive-caption {color:var(--muted);font-size:13px}
@@ -248,6 +250,9 @@ button:focus-visible,a:focus-visible,summary:focus-visible { outline:3px solid v
   .phone-tabs {display:grid;grid-template-columns:repeat(5,1fr);background:var(--surface);position:fixed;bottom:0;inset-inline:0;border-top:1px solid var(--border);padding:5px 5px calc(5px + env(safe-area-inset-bottom,0px));z-index:20}
   .phone-tabs button {display:grid;place-items:center;align-content:center;min-height:52px;gap:5px;font-size:11px;color:var(--muted)}
   .phone-tabs button.selected {color:var(--accent);font-weight:650}
+  /* Keep tap targets still while the backdrop fades in. */
+  .modal-backdrop .modal-panel.page-menu {animation:none}
+  .page-menu .command-list button,.page-menu #modal-close {min-height:44px;min-width:44px}
   .phone-tabs button.selected svg {filter:drop-shadow(0 1px 6px var(--accent-border))}
   .balance-band {padding:21px 20px;display:grid;grid-template-columns:1fr;gap:17px;border-radius:18px}
   .balance-band .contours {width:85%;height:95%;opacity:.26}

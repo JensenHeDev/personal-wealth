@@ -54,22 +54,47 @@ function setRoute(method, tab) {
   else history[method](null, "", "#" + tab);
 }
 let loadId = 0;
+let activeRead;
+// Keep the last validated dashboard paired with its tab until the new one
+// arrives. Only the title, navigation and loading/error panel follow intent.
+let destination;
 let compact = localStorage.getItem("pw_rail") === "compact";
 
 // Page-only updates preserve the surrounding workspace and the current filter.
 function refreshPage(scope) {
-  if (scope !== state.activeTab || !state.dashboard?.page) return refreshDashboard();
+  if (destination || scope !== state.activeTab || !state.dashboard?.page) return refreshDashboard();
   return refreshDashboard(scope,state.reviewPeriod,true);
 }
 
-async function refreshDashboard(tab = state.activeTab, period = state.reviewPeriod, local = false) {
-  const requestId = ++loadId;
+function refreshDashboard(tab = state.activeTab, period = state.reviewPeriod, local = false) {
+  // A write finishing during navigation needs a fresh read of the destination.
+  // Only dashboard GETs share this controller. Never reuse a pre-write read.
+  if (destination) {
+    ({tab, period} = destination);
+    local = false;
+  }
+  const delay = activeRead && destination ? 75 : 0;
+  activeRead?.controller.abort();
+  const request = {id:++loadId, controller:new AbortController(), tab, period};
+  activeRead = request;
+  request.done = loadDashboard(request, local, delay);
+  return request.done;
+}
+
+async function loadDashboard({id:requestId, controller, tab, period}, local, delay) {
+  const current = () => requestId === loadId && state.authenticated;
+  const timeout = setTimeout(() => controller.abort(), 12000);
   appRoot.setAttribute("aria-busy", "true");
   try {
+    if (destination) {
+      destination.error = "";
+      renderDestination();
+    }
     const query = tab === "review" && period ? "&period=" + encodeURIComponent(period) : "";
     const url = local ? "/api/pages?refresh=1&scope="+tab : "/api/dashboard?scope=" + scopeFor(tab) + query;
-    let payload = await readDashboardPage(tab,url,()=>requestId === loadId && state.authenticated);
-    if (requestId !== loadId || !state.authenticated) return false;
+    let payload = await readDashboardPage(tab, url, current, controller.signal, delay);
+    if (!current()) return false;
+    if (controller.signal.aborted) throw Error("请求超时");
     if (!local && state.dashboard && payload.user.id !== state.dashboard.user.id) {
       throw Object.assign(Error("账本已切换"), {status:401});
     }
@@ -87,15 +112,15 @@ async function refreshDashboard(tab = state.activeTab, period = state.reviewPeri
         }
       }
     }
-    const changed = state.activeTab !== tab;
-    if (changed && dialogOpen()) return false;
+    // The workspace can finish loading behind a modal. Do not replace its
+    // host, move its focus or throw away the user's pending navigation.
     const restore = rememberFocus();
     state.activeTab = tab;
     if (tab === "review") state.reviewPeriod = payload.review.period;
     state.dashboard = payload;
     if (payload.page) state[{history:"snapshotPage",expenses:"expensePage",wool:"woolPage"}[tab]] = payload.page.page;
     dashboardLoaded(local);
-    if (changed || !document.getElementById("tab-content")) {
+    if (!document.getElementById("tab-content")) {
       renderMainApp();
       window.scrollTo(0, 0);
       document.querySelector(".workspace-title h1")?.focus({ preventScroll: true });
@@ -104,6 +129,7 @@ async function refreshDashboard(tab = state.activeTab, period = state.reviewPeri
       mountTab();
       restore();
     }
+    destination = null;
     host.update();
     return true;
   } catch (err) {
@@ -114,27 +140,58 @@ async function refreshDashboard(tab = state.activeTab, period = state.reviewPeri
       closeModal(true);
       render();
     } else {
-      showToast(err.message, true);
-      if (!state.dashboard) showRetry(err);
+      const message = controller.signal.aborted ? "加载超时，请检查网络后重试" :
+        !navigator.onLine || err instanceof TypeError ? "暂时无法连接账本，请检查网络后重试" : err.message;
+      if (destination) {
+        destination.error = message;
+        renderDestination();
+      } else {
+        showToast(message, true);
+        if (!state.dashboard) showRetry({message});
+      }
     }
     return false;
   } finally {
-    if (requestId === loadId) appRoot.removeAttribute("aria-busy");
+    clearTimeout(timeout);
+    if (requestId === loadId) {
+      activeRead = null;
+      appRoot.removeAttribute("aria-busy");
+    }
   }
 }
 
-async function navigate(tab, period) {
-  if (!tabByKey(tab) || dialogOpen()) return;
-  if (await refreshDashboard(tab, period) && currentRoute() !== tab) setRoute("pushState", tab);
+function navigate(tab, period = state.reviewPeriod) {
+  if (!tabByKey(tab) || dialogOpen() || !state.authenticated) return false;
+  if (activeRead?.tab === tab && activeRead.period === period) return activeRead.done;
+  // A burst of taps should occupy one history entry. Back still reaches
+  // the last settled screen, including while a slow request is pending.
+  const replacing = destination?.pushed && activeRead;
+  const pushed = currentRoute() !== tab;
+  if (pushed) setRoute(replacing ? "replaceState" : "pushState", tab);
+  return openTab(tab, period, pushed);
+}
+
+function openTab(tab, period, pushed = false) {
+  if (state.dashboard && (destination || state.activeTab !== tab)) {
+    invalidatePages();
+    cleanupViewEffects();
+    destination = {tab, period, pushed};
+  }
+  const done = refreshDashboard(tab, period);
+  if (destination) {
+    window.scrollTo(0, 0);
+    document.querySelector(".workspace-title h1")?.focus({preventScroll:true});
+  }
+  return done;
 }
 
 async function loadRoute() {
   const tab = currentRoute();
   const request = loadId + 1;
-  const ok = await refreshDashboard(tab);
+  const ok = await openTab(tab, state.reviewPeriod);
   if (request !== loadId || !state.dashboard) return;
   // Keep the address and the visible page in sync after failed history loads.
-  const key = ok ? tab : state.activeTab;
+  const key = ok ? tab : destination?.tab ?? state.activeTab;
   if (host.fixedUrl ? currentRoute() !== key : (location.hash || key !== "overview") && location.hash !== "#" + key) {
     setRoute("replaceState", key);
   }
@@ -165,6 +222,8 @@ function renderAuthRoute() {
   resetSync();
   invalidatePages();
   loadId++;
+  activeRead?.controller.abort();
+  activeRead = destination = null;
   appRoot.removeAttribute("aria-busy");
   resetSession();
   document.title = "Personal Ledger · 个人资产仪表盘";
@@ -175,6 +234,30 @@ function render() {
   cleanupViewEffects();
   if (!state.authenticated) return renderAuthRoute();
   if (state.dashboard) renderMainApp();
+}
+
+function updateNavigation(tab) {
+  const title = tabByKey(tab)[1];
+  document.title = title + " · Personal Ledger";
+  appRoot.querySelector(".workspace-title h1").textContent = title;
+  for (const button of appRoot.querySelectorAll(".rail [data-tab], .phone-tabs button")) {
+    const selected = button.id === "more-pages" ? tabs.slice(4).some(([key]) => key === tab) : button.dataset.tab === tab;
+    button.classList.toggle("selected", selected);
+    if (selected) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  }
+}
+
+function renderDestination() {
+  const {tab, period, error} = destination;
+  updateNavigation(tab);
+  const el = document.getElementById("tab-content");
+  delete el.dataset.view;
+  el.innerHTML = error ?
+    `<div class="tab-status"><p role="alert">${escapeHtml(error)}</p>
+      <button type="button" class="btn btn-secondary" id="retry-tab">重新加载</button></div>` :
+    `<div class="tab-status" role="status">正在加载${tabByKey(tab)[1]}…</div>`;
+  if (error) el.querySelector("button").onclick = () => navigate(tab, period);
 }
 
 function mountTab() {
@@ -203,11 +286,10 @@ function updateControls() {
 function renderMainApp() {
   invalidatePages();
   const restore = rememberFocus();
-  document.title = tabByKey(state.activeTab)[1] + " · Personal Ledger";
   document.documentElement.dataset.masked = String(state.masked);
   const { user } = state.dashboard;
   const nav = (a,b,phone = false) => tabs.slice(a,b).map(([key,name,icon,,short]) =>
-    `<button type="button" data-tab="${key}" title="${name}" aria-label="${name}" ${key === state.activeTab ? 'aria-current="page" class="selected"' : ""}>
+    `<button type="button" data-tab="${key}" title="${name}" aria-label="${name}">
       ${glyph(icon)}<span>${phone ? short : name}</span></button>`).join("");
   const button = (id,icon,label,extra = "") => `<button type="button" id="${id}" class="tool ${extra}" aria-label="${label}" title="${label}">${glyph(icon)}</button>`;
   appRoot.innerHTML = `<div class="workspace ${compact ? "rail-small" : ""}">
@@ -227,7 +309,7 @@ function renderMainApp() {
     </aside>
     <div class="workspace-body">
       <header class="workspace-header">
-        <div class="workspace-title">${brand}<h1 tabindex="-1">${tabByKey(state.activeTab)[1]}</h1><span class="workspace-date"></span></div>
+        <div class="workspace-title">${brand}<h1 tabindex="-1"></h1><span class="workspace-date"></span></div>
         <div class="workspace-tools">
           <button type="button" id="find-ledger" class="tool finder" aria-label="搜索账本与操作">${glyph("search")}<span>搜索</span><kbd>Ctrl K</kbd></button>
           ${button("btn-toggle-theme",state.theme === "dark"?"sun":"moon",state.theme === "dark"?"切换浅色":"切换深色")}
@@ -245,7 +327,7 @@ function renderMainApp() {
         <main class="page-container" id="tab-content"></main>
       </div>
       <nav class="phone-tabs" aria-label="移动端主导航">${nav(0,4,true)}
-        <button type="button" id="more-pages" aria-haspopup="dialog" class="${tabs.slice(4).some(t=>t[0]===state.activeTab)?"selected":""}">${glyph("menu")}<span>更多</span></button>
+        <button type="button" id="more-pages" aria-haspopup="dialog">${glyph("menu")}<span>更多</span></button>
       </nav>
     </div></div>`;
   appRoot.querySelectorAll("[data-tab]").forEach(btn => btn.onclick = () => navigate(btn.dataset.tab));
@@ -274,11 +356,17 @@ function renderMainApp() {
   bind("btn-quick-checkin", openQuickCheckinModal);
   bind("find-ledger", openFinder);
   bind("more-pages", () => {
-    modalRoot.innerHTML = `<div class="modal-backdrop" id="modal-bg"><section class="modal-panel">
+    modalRoot.innerHTML = `<div class="modal-backdrop" id="modal-bg"><section class="modal-panel page-menu">
       <div class="modal-header"><h3 class="modal-title">更多账本与分析</h3><button class="tool" id="modal-close">${glyph("close")}</button></div>
       <div class="command-list">${nav(4)}</div></section></div>`;
     bindModalDismiss();
-    modalRoot.querySelectorAll("[data-tab]").forEach(btn => btn.onclick = () => { closeModal(true); navigate(btn.dataset.tab); });
+    modalRoot.querySelectorAll("[data-tab]").forEach(btn => {
+      if (btn.dataset.tab === (destination?.tab ?? state.activeTab)) {
+        btn.classList.add("selected");
+        btn.setAttribute("aria-current", "page");
+      }
+      btn.onclick = () => { closeModal(true); navigate(btn.dataset.tab); };
+    });
     modalRoot.querySelector("[data-tab]").focus();
   });
   let snapshotRequest;
@@ -297,7 +385,11 @@ function renderMainApp() {
     }
   });
   updateControls();
-  mountTab();
+  if (destination) renderDestination();
+  else {
+    updateNavigation(state.activeTab);
+    mountTab();
+  }
   restore();
 }
 
@@ -378,7 +470,7 @@ window.addEventListener("popstate", () => {
   if (dialogOpen()) {
     // Back first dismisses the top layer. If a draft is dirty the user may
     // continue editing, with both the current route and data left untouched.
-    setRoute("pushState", state.activeTab);
+    setRoute("pushState", destination?.tab ?? state.activeTab);
     requestCloseModal();
     return;
   }

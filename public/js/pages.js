@@ -21,13 +21,29 @@ export function invalidatePages() {
 // A save can finish while a filter is being edited, or a new search can start
 // while updated account versions are in flight. Keep the new balances and the
 // latest successful filter together. Never install an old page under new controls.
-export async function readDashboardPage(tab, url, current) {
+export async function readDashboardPage(tab, url, current, signal, delay = 0) {
+  const abortError = () => signal.reason || new DOMException("Aborted", "AbortError");
+  if (signal?.aborted) throw abortError();
   if (pending && (pending.tab !== tab || pending.base !== pageQuery(tab))) invalidatePages();
-  while (current()) {
-    const query = pageQuery(tab);
-    const data = await apiFetch(url + query);
-    while (current() && pending?.tab === tab) await pending.done;
-    if (query === pageQuery(tab)) return data;
+  // A transport can finish after abort. Also stop waiting on a separate filter
+  // without cancelling that filter when the caller is a same-page refresh.
+  let cancel, timer;
+  const cancelled = new Promise((_, reject) => {
+    cancel = () => reject(abortError());
+  });
+  signal?.addEventListener("abort", cancel, {once:true});
+  const wait = operation => Promise.race([operation, cancelled]);
+  try {
+    if (delay) await wait(new Promise(resolve => { timer = setTimeout(resolve, delay); }));
+    while (current() && !signal?.aborted) {
+      const query = pageQuery(tab);
+      const data = await wait(apiFetch(url + query, {signal}));
+      while (current() && pending?.tab === tab) await wait(pending.done);
+      if (query === pageQuery(tab)) return data;
+    }
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", cancel);
   }
 }
 

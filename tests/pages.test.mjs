@@ -62,6 +62,32 @@ test("写后局部刷新 · 等待筛选完成，用新条件重读余额和页�
   assert.equal(data.balances.funds[0].revision,9);
 });
 
+test("切页 · 取消只读请求，即使传输未结束也要释放等待中的调用方",async t=>{
+  const requests = setup(t,"expenses");
+  const controller = new AbortController();
+  const read = readDashboardPage("expenses","/api/dashboard?scope=expenses",()=>true,controller.signal);
+  assert.equal(requests[0].signal,controller.signal);
+  controller.abort();
+  await assert.rejects(read,{name:"AbortError"});
+  requests[0].respond({page:{page:9}});
+  assert.equal(state.dashboard.page.page,1);
+});
+
+test("切页 · 取消等待中的刷新不应中止仍在操作的筛选",async t=>{
+  const requests = setup(t,"wool");
+  const controller = new AbortController();
+  const read = readDashboardPage("wool","/api/dashboard?scope=wool",()=>true,controller.signal);
+  const change = fetchPage("wool",{woolSearch:"测试"});
+  requests[0].respond({});
+  await new Promise(resolve=>setImmediate(resolve));
+  controller.abort();
+  await assert.rejects(read,{name:"AbortError"});
+  assert.equal(requests[1].signal.aborted,false);
+  requests[1].respond({});
+  assert.equal(await change,true);
+  assert.equal(requests.length,2);
+});
+
 test("历史翻页 · 失败留在原页，拒绝跨日跨用户响应及离开后的结果",async t=>{
   const requests = setup(t,"history");
   for (const [payload,code] of [[{error:"模拟异常"},503],[{owner:2},200],[{today:"2026-01-02"},200]]) {

@@ -107,7 +107,8 @@ export async function checkDailyFlow(win, runInPage, setViewport, pressKey, drag
   await pressKey("m"); // 首次归档用例结束时已开启防窥
   for (const [key, tab] of [[9, "review"], [8, "flow"], [7, "history"], [6, "stockpile"], [5, "wool"], [4, "bills"], [3, "expenses"], [2, "accounts"], [1, "overview"]]) {
     await pressKey(String(key));
-    await runInPage(async (tab) => until(() => $('.rail [aria-current="page"]')?.dataset.tab === tab, "数字键切页失败 " + tab), tab);
+    await runInPage(async (tab) => until(() => $('.rail [aria-current="page"]')?.dataset.tab === tab &&
+      $("#tab-content").dataset.view === tab, "数字键切页失败 " + tab), tab);
     if (tab === "review") {
       await setViewport(320, 640);
       await runInPage(() => {
