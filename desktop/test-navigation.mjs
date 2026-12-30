@@ -33,7 +33,10 @@ export async function checkDesktopNavigation(win, peer, runInPage) {
           const hit = document.elementFromPoint(x+width/2,y+height/2);
           check(!$("#app").inert && btn.contains(hit), "关闭弹窗后侧栏仍被遮挡 " + key);
           const start = performance.now();
-          hit.click();
+          // The center may land on an SVG child, which has no HTMLElement.click().
+          hit.dispatchEvent(new MouseEvent("click", {
+            bubbles:true, cancelable:true, composed:true, clientX:x+width/2, clientY:y+height/2,
+          }));
           check($("#tab-content").dataset.view === key && !$(".tab-status") &&
             btn.matches("[aria-current=page]") && rail.isConnected, "桌面首帧缺少目标内容 " + key);
           await new Promise(requestAnimationFrame);
