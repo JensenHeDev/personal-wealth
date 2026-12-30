@@ -101,6 +101,9 @@ export async function snapshotBatch(db,user,day,method,body = {}) {
   const pg = db.dialect === "postgres";
   const obj = pg ? "json_build_object" : "json_object";
   const array = pg ? "json_agg" : "json_group_array";
+  // SQLite 3.54 returns plain text across the scalar subquery boundary.
+  // Restore JSON type at the outer object, including for empty arrays.
+  const asJson = pg ? "" : "json";
   const json = names => names.map(name => `'${name}',daily_snapshots.${name}`).join(",");
   const first = `CAST(${obj}(${json(fields)}) AS TEXT)`;
   const flows = dayFlows(user,day);
@@ -128,13 +131,13 @@ export async function snapshotBatch(db,user,day,method,body = {}) {
     params.push(day,day,user,user,stock_revision,cost,market,user,user,day);
   }
   const details = backfill ? "'{}'" : `CAST(${obj}(
-    'funds',(SELECT COALESCE(${array}(${obj}('name',name,'category',category,'balance_cents',balance_cents,
+    'funds',${asJson}((SELECT COALESCE(${array}(${obj}('name',name,'category',category,'balance_cents',balance_cents,
       'daily_pnl_cents',pnl,'price_day',price_day,'price_kind',price_kind,'quote_source',quote_source,
       'pnl_pending',CASE WHEN category IN ('stock','fund') AND (balance_cents<>0 OR ticker<>'') AND
-      ((investment_since IS NULL AND pnl=0) OR (investment_since IS NOT NULL AND (pnl_day<>? OR (shares_micros<>0 AND price_day<>?)))) THEN 1 ELSE 0 END)),'[]') FROM funds),
-    'debts',(SELECT COALESCE(${array}(${obj}('bank_or_platform',bank_or_platform,'card_alias',card_alias,
+      ((investment_since IS NULL AND pnl=0) OR (investment_since IS NOT NULL AND (pnl_day<>? OR (shares_micros<>0 AND price_day<>?)))) THEN 1 ELSE 0 END)),'[]') FROM funds)),
+    'debts',${asJson}((SELECT COALESCE(${array}(${obj}('bank_or_platform',bank_or_platform,'card_alias',card_alias,
       'category',category,'credit_limit_cents',credit_limit_cents,'remaining_limit_cents',remaining_limit_cents,
-      'current_debt_cents',current_debt_cents,'surplus_cents',surplus_cents)),'[]') FROM debts)) AS TEXT)`;
+      'current_debt_cents',current_debt_cents,'surplus_cents',surplus_cents)),'[]') FROM debts))) AS TEXT)`;
   if (!backfill) params.push(day,day);
   params.push(auto ? "自动归档" : note,getNowTimestampString(),origin);
   if (auto) params.push(user,day);

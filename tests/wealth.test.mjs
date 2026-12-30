@@ -656,7 +656,9 @@ test("快照按日历筛选、邻接重算、摘要限量与单独读取明细",
   assert.equal(dateRange(archive.snapshots,day(0),90).length,89);
   const id = archive.snapshots.at(-3).id;
   const single = await client.request("/api/snapshots?id="+id);
-  assert.equal(JSON.parse(single.data.detail_json).funds.length,4);
+  const detail = JSON.parse(single.data.detail_json);
+  assert.ok(Array.isArray(detail.funds) && Array.isArray(detail.debts), "快照明细必须保留 JSON 数组");
+  assert.equal(detail.funds.length,4);
   assert.equal((await client.request("/api/snapshots?id="+id,{method:"DELETE"})).status,200);
   const next = (await load()).snapshots.at(-2);
   assert.equal(next.prev_snapshot_date,day(4));

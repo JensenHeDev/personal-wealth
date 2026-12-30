@@ -87,6 +87,7 @@ test("Neon 驱动 · 模拟传输核对整批 fullResults、参数序号和受�
     assert.deepEqual([...query.matchAll(/\$(\d+)/g)].map(m=>Number(m[1])),params.map((_,i)=>i+1));
   }
   assert.match(sent[1].query,/json_agg\(json_build_object/);
+  assert.doesNotMatch(sent[1].query, /\bjson\(\(SELECT/);
   assert.deepEqual(await db.batch([]),[]);
   neonConfig.fetchFunction = async (_url, options) => {
     const {queries} = JSON.parse(options.body);
