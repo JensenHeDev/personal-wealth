@@ -96,10 +96,14 @@ async function readAsset(path) {
   const { headers } = response;
   const type = headers.get("Content-Type")?.split(";")[0].trim().toLowerCase();
   const allowedTypes = MIME[path.split(".").at(-1)];
+  // Vercel supplies this exact inline disposition on public files. Downloads,
+  // renamed files and extra parameters are never eligible for offline storage.
+  const disposition = headers.get("Content-Disposition");
+  const inline = `inline; filename="${path.split("/").at(-1)}"`;
   if (response.status !== 200 || response.type !== "basic" || response.redirected ||
       response.url !== url || !allowedTypes?.includes(type) ||
       /\b(private|no-store)\b/i.test(headers.get("Cache-Control") || "") ||
-      headers.has("Set-Cookie") || headers.has("Content-Disposition") ||
+      headers.has("Set-Cookie") || (disposition !== null && disposition !== inline) ||
       headers.has("Content-Range") || headers.has("WWW-Authenticate") ||
       (headers.has("Vary") && headers.get("Vary").trim().toLowerCase() !== "accept-encoding")) {
     throw new Error("静态资源响应不符合缓存要求");

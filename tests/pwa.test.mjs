@@ -144,6 +144,14 @@ test("匿名安装完整清单，过滤响应头，激活只清理旧账本静�
   assert.deepEqual([...sw.stores.keys()], [...kept, cacheName]);
 });
 
+test("Vercel 内联静态文件只接受清单中的原文件名，不缓存下载响应头", async () => {
+  const sw = worker();
+  sw.replacePath = "/js/app.js";
+  sw.override = {headers:{"Content-Disposition":'inline; filename="app.js"'}};
+  await sw.install();
+  assert.equal(sw.stores.get(cacheName).get("/js/app.js").headers.has("Content-Disposition"), false);
+});
+
 test("安装拒绝敏感或异常响应，即使路径、状态及 MIME 都伪装成静态文件", async () => {
   for (const override of [
     { status: 206 }, { status: 404 }, { type: "opaque" }, { redirected: true },
@@ -153,6 +161,9 @@ test("安装拒绝敏感或异常响应，即使路径、状态及 MIME 都伪�
     { headers: { "Set-Cookie": "simulated" } }, { headers: { Vary: "Cookie" } },
     { headers: { Vary: "Accept-Encoding, Authorization" } }, { headers: { Vary: "*" } },
     { headers: { "Content-Disposition": "attachment" } }, { headers: { "Content-Type": "text/html" } },
+    { headers: { "Content-Disposition": 'inline; filename="other.css"' } },
+    { headers: { "Content-Disposition": 'attachment; filename="styles.css"' } },
+    { headers: { "Content-Disposition": 'inline; filename="styles.css"' }, body: "/* modified */" },
     { body: "/* synthetic private profile */" },
   ]) {
     const sw = worker();
