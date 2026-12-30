@@ -1,6 +1,5 @@
-import { isolatedChildEnv } from "./isolated-env.mjs";
+import { isolatedChildEnv, listenForTests } from "./isolated-env.mjs";
 import assert from "node:assert/strict";
-import { once } from "node:events";
 import { createServer } from "node:http";
 import test from "node:test";
 import { getDb, resetDbForTesting } from "../server/db.mjs";
@@ -42,8 +41,7 @@ async function listen(t, server) {
     server.close(resolve);
     server.closeAllConnections();
   }));
-  server.listen(0, "127.0.0.1");
-  await once(server, "listening");
+  await listenForTests(server);
   return "http://127.0.0.1:" + server.address().port;
 }
 

@@ -1,5 +1,6 @@
 import { initPwa } from "./pwa.js";
-import { readDashboardPage, invalidatePages } from "./pages.js";
+import { dashboardUrl, readDashboardPage, invalidatePages, clearDashboardHistory,
+  preparedDashboard, prepareNavigation } from "./pages.js";
 import { dashboardLoaded, initSync, ledgerSession, renderSync, resetSync } from "./sync.js";
 import { createLedgerHost } from "./ledger-host.js";
 import { routeFromHash } from "./ledger.js";
@@ -33,7 +34,6 @@ const tabs = [
   ["review","财务复盘","budget",renderReview],
 ];
 const tabByKey = key => tabs.find(t => t[0] === key);
-const scopeFor = key => key === "overview" && state.chartRange === "all" ? "history" : key;
 const routeKeys = tabs.map(([key]) => key);
 const host = createLedgerHost({
   browser:window, getSession:ledgerSession, onAction:handleNativeAction,
@@ -55,86 +55,69 @@ function setRoute(method, tab) {
 }
 let loadId = 0;
 let activeRead;
-// Keep the last validated dashboard paired with its tab until the new one
-// arrives. Only the title, navigation and loading/error panel follow intent.
-let destination;
+// A cold destination has no matching data yet. A prepared destination becomes
+// the active page synchronously, while its request continues in the background.
+let destination, warmTimer;
 let compact = localStorage.getItem("pw_rail") === "compact";
 
-// Page-only updates preserve the surrounding workspace and the current filter.
-function refreshPage(scope) {
-  if (destination || scope !== state.activeTab || !state.dashboard?.page) return refreshDashboard();
-  return refreshDashboard(scope,state.reviewPeriod,true);
+// A successful write can affect balances, budgets, forecasts and other pages.
+// Reload the exact active query at a fresh watermark, preserving the shell.
+function refreshPage() {
+  return refreshDashboard();
 }
 
-function refreshDashboard(tab = state.activeTab, period = state.reviewPeriod, local = false) {
+function refreshDashboard(tab = state.activeTab, period = state.reviewPeriod, reuse = false) {
   // A write finishing during navigation needs a fresh read of the destination.
   // Only dashboard GETs share this controller. Never reuse a pre-write read.
   if (destination) {
     ({tab, period} = destination);
-    local = false;
   }
+  clearTimeout(warmTimer);
+  if (!reuse) clearDashboardHistory();
   const delay = activeRead && destination ? 75 : 0;
   activeRead?.controller.abort();
-  const request = {id:++loadId, controller:new AbortController(), tab, period};
+  const request = {id:++loadId, controller:new AbortController(), tab, period, pushed:destination?.pushed};
   activeRead = request;
-  request.done = loadDashboard(request, local, delay);
+  request.done = loadDashboard(request, delay, reuse);
   return request.done;
 }
 
-async function loadDashboard({id:requestId, controller, tab, period}, local, delay) {
+async function loadDashboard({id:requestId, controller, tab, period}, delay, reuse) {
   const current = () => requestId === loadId && state.authenticated;
   const timeout = setTimeout(() => controller.abort(), 12000);
-  appRoot.setAttribute("aria-busy", "true");
+  const preview = reuse && destination && preparedDashboard(tab, period);
+  const url = dashboardUrl(tab, period);
+  document.getElementById("refresh-error")?.remove();
   try {
-    if (destination) {
-      destination.error = "";
-      renderDestination();
-    }
-    const query = tab === "review" && period ? "&period=" + encodeURIComponent(period) : "";
-    const url = local ? "/api/pages?refresh=1&scope="+tab : "/api/dashboard?scope=" + scopeFor(tab) + query;
-    let payload = await readDashboardPage(tab, url, current, controller.signal, delay);
-    if (!current()) return false;
-    if (controller.signal.aborted) throw Error("请求超时");
-    if (!local && state.dashboard && payload.user.id !== state.dashboard.user.id) {
-      throw Object.assign(Error("账本已切换"), {status:401});
-    }
-    if (local) {
-      const before = state.dashboard;
-      const {balances,metrics,...page} = payload;
-      if (page.owner !== before.user.id || page.today !== before.today) return refreshDashboard();
-      payload = {...before,...page,metrics:{...before.metrics,...metrics}};
-      if (balances) {
-        for (const [table,changes] of [["fundAccounts",balances.funds],["creditAccounts",balances.credits]]) {
-          const byId = new Map(changes.map(r=>[r.id,r]));
-          if (before[table].filter(a=>a.ledger_since).length!==changes.length ||
-              before[table].some(a=>!!a.ledger_since!==byId.has(a.id))) return refreshDashboard();
-          payload[table] = before[table].map(a=>byId.has(a.id) ? {...a,...byId.get(a.id)} : a);
-        }
+    if (preview) {
+      appRoot.removeAttribute("aria-busy");
+      appRoot.dataset.refreshing = "true";
+      installDashboard(tab, preview, true);
+    } else {
+      delete appRoot.dataset.refreshing;
+      appRoot.setAttribute("aria-busy", "true");
+      if (destination) {
+        destination.error = "";
+        renderDestination();
       }
     }
-    // The workspace can finish loading behind a modal. Do not replace its
-    // host, move its focus or throw away the user's pending navigation.
-    const restore = rememberFocus();
-    state.activeTab = tab;
-    if (tab === "review") state.reviewPeriod = payload.review.period;
-    state.dashboard = payload;
-    if (payload.page) state[{history:"snapshotPage",expenses:"expensePage",wool:"woolPage"}[tab]] = payload.page.page;
-    dashboardLoaded(local);
-    if (!document.getElementById("tab-content")) {
-      renderMainApp();
-      window.scrollTo(0, 0);
-      document.querySelector(".workspace-title h1")?.focus({ preventScroll: true });
-    } else {
-      updateControls();
-      mountTab();
-      restore();
+    const payload = await readDashboardPage(tab, url, current, controller.signal, delay, reuse);
+    if (!current()) return false;
+    if (controller.signal.aborted) throw Error("请求超时");
+    if (state.dashboard && payload.user.id !== state.dashboard.user.id) {
+      throw Object.assign(Error("账本已切换"), {status:401});
     }
-    destination = null;
-    host.update();
+    // Keep the already interactive DOM, including any focus or filter edits,
+    // when the server confirms the exact snapshot displayed on the first frame.
+    if ((reuse && payload === state.dashboard && state.activeTab === tab) ||
+        (preview && state.dashboard === preview && payload.ledgerVersion === preview.ledgerVersion &&
+          payload.today === preview.today)) dashboardLoaded();
+    else installDashboard(tab, payload, false);
+    warmTimer = setTimeout(prepareNavigation, 180);
     return true;
   } catch (err) {
     if (requestId !== loadId) return false;
-    if (err.status === 401) {
+    if (err.status === 401 || err.status === 403) {
       state.authenticated = false;
       state.dashboard = null;
       closeModal(true);
@@ -145,6 +128,13 @@ async function loadDashboard({id:requestId, controller, tab, period}, local, del
       if (destination) {
         destination.error = message;
         renderDestination();
+      } else if (state.dashboard && state.activeTab === tab && document.getElementById("tab-content")) {
+        const note = document.createElement("div");
+        note.id = "refresh-error";
+        note.setAttribute("role","alert");
+        note.innerHTML = '<span>更新失败，当前显示上次数据</span><button type="button" class="btn btn-secondary" id="retry-tab">重试</button>';
+        note.querySelector("button").onclick = () => refreshDashboard(tab, period);
+        document.getElementById("tab-content").before(note);
       } else {
         showToast(message, true);
         if (!state.dashboard) showRetry({message});
@@ -155,9 +145,31 @@ async function loadDashboard({id:requestId, controller, tab, period}, local, del
     clearTimeout(timeout);
     if (requestId === loadId) {
       activeRead = null;
+      delete appRoot.dataset.refreshing;
       appRoot.removeAttribute("aria-busy");
     }
   }
+}
+
+function installDashboard(tab, payload, preview) {
+  const restore = rememberFocus();
+  state.activeTab = tab;
+  if (tab === "review") state.reviewPeriod = payload.review.period;
+  state.dashboard = payload;
+  if (payload.page) state[{history:"snapshotPage",expenses:"expensePage",wool:"woolPage"}[tab]] = payload.page.page;
+  if (!preview) dashboardLoaded();
+  destination = null;
+  if (!document.getElementById("tab-content")) {
+    renderMainApp();
+    window.scrollTo(0, 0);
+    document.querySelector(".workspace-title h1")?.focus({ preventScroll: true });
+  } else {
+    updateNavigation(tab);
+    updateControls();
+    mountTab();
+    restore();
+  }
+  host.update();
 }
 
 function navigate(tab, period = state.reviewPeriod) {
@@ -165,7 +177,7 @@ function navigate(tab, period = state.reviewPeriod) {
   if (activeRead?.tab === tab && activeRead.period === period) return activeRead.done;
   // A burst of taps should occupy one history entry. Back still reaches
   // the last settled screen, including while a slow request is pending.
-  const replacing = destination?.pushed && activeRead;
+  const replacing = activeRead?.pushed;
   const pushed = currentRoute() !== tab;
   if (pushed) setRoute(replacing ? "replaceState" : "pushState", tab);
   return openTab(tab, period, pushed);
@@ -177,8 +189,9 @@ function openTab(tab, period, pushed = false) {
     cleanupViewEffects();
     destination = {tab, period, pushed};
   }
-  const done = refreshDashboard(tab, period);
-  if (destination) {
+  const changing = !!destination;
+  const done = refreshDashboard(tab, period, true);
+  if (changing) {
     window.scrollTo(0, 0);
     document.querySelector(".workspace-title h1")?.focus({preventScroll:true});
   }
@@ -219,6 +232,9 @@ async function handleNativeAction(action, payload) {
 }
 
 function renderAuthRoute() {
+  clearTimeout(warmTimer);
+  delete appRoot.dataset.refreshing;
+  clearDashboardHistory();
   resetSync();
   invalidatePages();
   loadId++;
@@ -477,12 +493,6 @@ window.addEventListener("popstate", () => {
   loadRoute();
 });
 initSync();
-// Keep an open dashboard current across Beijing midnight without replacing an active form.
-const beijingDay = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit" });
-setInterval(() => {
-  if (document.visibilityState === "visible" && state.authenticated && state.dashboard && !dialogOpen() &&
-      beijingDay.format(new Date()) !== state.dashboard.today) refreshDashboard();
-}, 60000);
 function showRetry(err) {
   appRoot.innerHTML = `<div class="boot-screen"><p>${escapeHtml(err.message)}</p><button class="btn btn-primary">重新连接</button></div>`;
   appRoot.querySelector("button").onclick = bootstrap;

@@ -43,7 +43,8 @@ function woolMetrics(wo) {
 
 // A page write invalidates its result and the balance versions used by the
 // next entry form. No trend, inventory, forecast or statement history here.
-export async function getPageUpdate(db,user,today,scope,query) {
+export async function getPageUpdate(adapter,user,today,scope,query) {
+  const db = adapter.readBatch ? dashboardReader(adapter) : adapter;
   const page = await readPage(db,user,today,scope,query);
   if (query.get("refresh") !== "1") return page;
   if (scope === "history") return {...page,metrics:{
@@ -126,14 +127,42 @@ function backupReader(source) {
   } };
 }
 
+// Each dashboard gets its own queue. Independent SELECTs issued in the same
+// turn share one remote round trip. Dependent pagination reads run afterwards.
+function dashboardReader(db) {
+  let queue = [];
+  async function flush() {
+    const batch = queue;
+    queue = [];
+    try {
+      const rows = batch.length === 1 ? [await db.all(batch[0].sql, batch[0].params)] :
+        await db.readBatch(batch);
+      if (rows.length !== batch.length) throw Error("账本查询结果不完整");
+      batch.forEach(({resolve}, i) => resolve(rows[i]));
+    } catch (error) {
+      for (const item of batch) item.reject(error);
+    }
+  }
+  const all = (sql, params = []) => new Promise((resolve,reject) => {
+    queue.push({sql,params,resolve,reject});
+    if (queue.length === 1) queueMicrotask(flush);
+  });
+  return {dialect:db.dialect, all, get:async (sql,params) => (await all(sql,params))[0]};
+}
+
 export async function getDashboardPayload(user, targetDate, scope = "full", query = new URLSearchParams(), source) {
   const adapter = source ?? await getDb();
-  const db = scope === "backup" && adapter.dialect !== "sqlite" ? backupReader(adapter) : adapter;
+  const batchable = ["overview","accounts","expenses","bills","history","wool","stockpile","flow","review"].includes(scope);
+  const db = batchable && adapter.readBatch ? dashboardReader(adapter) :
+    scope === "backup" && adapter.dialect !== "sqlite" ? backupReader(adapter) : adapter;
   const today = targetDate || getLocalDateString();
 
   const full = scope === "full" || scope === "backup";
-  const loadRules = full || scope === "bills";
-  if (scope !== "capture" && scope !== "backup") await ensureRecurring(db, user.id);
+  // Read the primary screens at one watermark. A write from the journal
+  // can request its exact filters instead of the default first page.
+  const navigation = scope === "overview" && !targetDate && ["1","journal"].includes(query.get("navigation"));
+  const loadRules = navigation || full || scope === "bills";
+  if (scope !== "capture" && scope !== "backup") await ensureRecurring(adapter, user.id);
   const history = scope === "history" && query.get("trend") === "all";
   const paged = (scope === "history" && !history) || scope === "wool" || (scope === "expenses" && query.has("page"));
   const context = scope === "statements";
@@ -142,13 +171,8 @@ export async function getDashboardPayload(user, targetDate, scope = "full", quer
   const loadWool = full;
   const loadStock = full || scope === "stockpile";
   const horizon = offsetDay(today, 7);
-  const freshUser =
-    (await db.get(
-      "SELECT id, username, stockpile_valuation_mode, monthly_budget_cents, home_layout, home_revision FROM users WHERE id = ?",
-      [user.id]
-    )) || user;
-
   const [
+    accountOwner,
     creditAccounts,
     fundAccounts,
     woolRecords,
@@ -162,8 +186,9 @@ export async function getDashboardPayload(user, targetDate, scope = "full", quer
     cashTransactions,
     statementBatches,
     statementRows,
-    income, investmentEvents, wo, itemEvents, valuationChanges, reviewGoals, expense, pageData, archive,
+    income, investmentEvents, wo, itemEvents, valuationChanges, reviewGoals, expense, pageData, archive, firstJournal,
   ] = await Promise.all([
+    db.get("SELECT id, username, stockpile_valuation_mode, monthly_budget_cents, home_layout, home_revision FROM users WHERE id = ?", [user.id]),
     db.all(
       `SELECT * FROM credit_accounts
        WHERE user_id = ?
@@ -205,7 +230,7 @@ export async function getDashboardPayload(user, targetDate, scope = "full", quer
        FROM daily_snapshots WHERE user_id=?
        ${full || history ? "ORDER BY snapshot_date ASC" : "AND snapshot_date<=? ORDER BY snapshot_date DESC LIMIT "+(scope==="overview" ? 90 : 2)}`,
       full || history ? [user.id] : [user.id,today]),
-    readPlanning(db, user.id, today, full ? "full" : scope),
+    readPlanning(db, user.id, today, full ? "full" : navigation ? "bills" : scope),
     loadRules ? db.all("SELECT * FROM recurring_rules WHERE user_id=? ORDER BY stopped_on, title, rule_id", [user.id]) : [],
     loadRules ? db.all("SELECT * FROM bill_cycles WHERE user_id=? ORDER BY rule_id, cycle_month", [user.id]) : [],
     scope === "capture" ? [] : db.all(`SELECT * FROM entry_templates WHERE user_id=? ${full ? "" : "AND deleted=0"}
@@ -218,7 +243,7 @@ export async function getDashboardPayload(user, targetDate, scope = "full", quer
       SUM(CASE WHEN posted_on = ? THEN amount_cents ELSE 0 END) AS today_cents
       FROM cash_transactions WHERE user_id = ? AND kind = 'income' AND reversed_on IS NULL
       AND posted_on >= ? AND posted_on < ?`, [today, user.id, today.slice(0, 7) + "-01", today.slice(0, 7) + "-32"]),
-    full || scope === "accounts" || scope === "capture" ?
+    navigation || full || scope === "accounts" || scope === "capture" ?
       db.all("SELECT * FROM investment_events WHERE user_id=? ORDER BY fund_id,seq_no", [user.id]) : [],
     benefitTotals(db, user.id, today, horizon),
     loadStock || loadWool ? db.all(`SELECT * FROM item_events WHERE user_id=?
@@ -234,8 +259,10 @@ export async function getDashboardPayload(user, targetDate, scope = "full", quer
       [today,user.id,today.slice(0,7)+"-01",today.slice(0,7)+"-31"]),
     paged ? readPage(db,user.id,today,scope,query) : null,
     scope==="overview" || history ? archiveHealth(db,user.id,today) : null,
+    navigation ? readPage(db,user.id,today,"expenses",query.get("navigation") === "journal" ? query : new URLSearchParams()) : null,
   ]);
 
+  const freshUser = accountOwner || user;
   const goalSurplus = {};
   if ((scope === "overview" || history) && reviewGoals.some(g => g.surplus_cents)) {
     const year = today.slice(0,4), month = today.slice(0,7);
@@ -395,7 +422,12 @@ export async function getDashboardPayload(user, targetDate, scope = "full", quer
         ({ plan_id, credit_id, title, due_date, revision, remaining_cents: amount_cents - paid_cents })),
     monthlyBudgets: planning.monthlyBudgets,
     entryTemplates,
-    ...(loadRules ? { billPlans: planning.billPlans, billPayments: planning.billPayments, recurringRules, billCycles } : {}),
+    ...(navigation ? {navigation:{
+      accounts:{investmentEvents, portfolios},
+      bills:{billPlans:planning.billPlans, billPayments:planning.billPayments, recurringRules, billCycles},
+      expenses:firstJournal,
+      flow:{},
+    }} : loadRules ? { billPlans: planning.billPlans, billPayments: planning.billPayments, recurringRules, billCycles } : {}),
     creditAccounts,
     fundAccounts,
     woolRecords: loadWool ? woolRecords : [],

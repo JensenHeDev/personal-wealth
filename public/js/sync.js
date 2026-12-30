@@ -1,4 +1,5 @@
 import { apiFetch, setLedgerOwner } from "./api.js";
+import { clearDashboardHistory, confirmDashboardHistory, prepareNavigation } from "./pages.js";
 import { glyph } from "./art.js";
 import { state, appActions } from "./state.js";
 import { escapeHtml as esc, formatMoney, EXPENSE_CATEGORY_LABELS } from "./format.js";
@@ -9,6 +10,24 @@ import { editUnsentDraft, entryDraft, listDrafts, replayDraft, reviewDraft, same
 
 let scope, sessionMarker, epoch = 0, checkId = 0, readId = 0;
 let refreshed, pendingRefresh, disconnected, storageError, count = 0;
+let checkTimer, checking, suspended = false;
+const busy = () => document.getElementById("app")?.matches("[aria-busy],[data-refreshing]");
+const editing = () => dialogOpen() ||
+  document.activeElement?.matches("#tab-content :is(input,textarea,select,[contenteditable])");
+
+function scheduleCheck(delay = navigator.connection?.saveData ? 15000 : 5000) {
+  clearTimeout(checkTimer);
+  if (suspended || document.hidden || !scope || !state.authenticated || !navigator.onLine) return;
+  checkTimer = setTimeout(async () => {
+    if (checking || busy()) return scheduleCheck(500);
+    checking = true;
+    try { await checkForeground(delay >= 5000); }
+    finally {
+      checking = false;
+      scheduleCheck(disconnected ? 15000 : undefined);
+    }
+  }, delay);
+}
 const session = () => ({
   authenticated:state.authenticated, userId:state.dashboard?.user.id, online:navigator.onLine,
   serviceUrl:new URL(".", location.href).href, epoch,
@@ -29,6 +48,7 @@ export function ledgerSession() {
 }
 
 export function resetSync() {
+  clearTimeout(checkTimer);
   ++epoch;
   ++checkId;
   ++readId;
@@ -91,7 +111,7 @@ async function recount(reauth = false) {
   renderSync();
 }
 
-export function dashboardLoaded(local) {
+export function dashboardLoaded() {
   const next = createDraftScope(session());
   const changed = scope !== next;
   if (changed) resetSync();
@@ -99,14 +119,15 @@ export function dashboardLoaded(local) {
   if (changed) sessionMarker = {};
   setLedgerOwner(state.dashboard.user.id);
   ++checkId;
-  if (!local) pendingRefresh = false;
+  pendingRefresh = false;
+  scheduleCheck();
   disconnected = false;
   refreshed = Date.now();
   renderSync();
   recount(changed);
 }
 
-export async function checkForeground() {
+export async function checkForeground(periodic = false) {
   const live = session(), db = state.dashboard;
   if (!active(live) || document.hidden) return;
   const id = ++checkId;
@@ -115,13 +136,22 @@ export async function checkForeground() {
     const v = await apiFetch("/api/sync/version", { cache:"no-store", signal:AbortSignal.timeout(12000) });
     if (id !== checkId || !active(live)) return;
     if (v.owner !== live.userId) return expire();
+    const recovering = disconnected;
+    const notified = pendingRefresh;
     disconnected = false;
     pendingRefresh = db.ledgerVersion !== v.version || db.today !== v.today;
-    if (pendingRefresh && !dialogOpen() && !document.getElementById("app")?.hasAttribute("aria-busy")) {
-      await appActions.refreshDashboard();
-    } else {
-      if (pendingRefresh) showToast("账本有更新，已保留正在填写的内容，请核对后保存");
+    if (!pendingRefresh) {
+      confirmDashboardHistory(db);
+      if (periodic && !recovering && !notified) return;
+      prepareNavigation();
       await recount();
+    } else {
+      clearDashboardHistory();
+      if (!editing() && !busy()) {
+        await appActions.refreshDashboard();
+      } else if (!notified && editing()) {
+        showToast("账本有更新，已保留正在填写的内容，请核对后保存");
+      }
     }
   } catch (error) {
     if (id !== checkId || !active(live)) return;
@@ -132,12 +162,27 @@ export async function checkForeground() {
 }
 
 export function initSync() {
-  for (const event of ["online","pageshow","focus"]) window.addEventListener(event,checkForeground);
-  document.addEventListener("visibilitychange",checkForeground);
-  window.addEventListener("offline", () => { ++checkId; disconnected = true; renderSync(); });
-  document.addEventListener("ledger-modal-closed", () => {
-    if (pendingRefresh && !dialogOpen()) checkForeground();
-  });
+  // Android can fire pageshow, focus and visibilitychange for one resume.
+  // Collapse that burst while invalidating replies from the previous foreground.
+  const resume = () => { suspended = false; scheduleCheck(80); };
+  const suspend = () => { suspended = true; clearTimeout(checkTimer); ++checkId; };
+  for (const event of ["online","pageshow","focus"]) window.addEventListener(event,resume);
+  window.addEventListener("pagehide", suspend);
+  document.addEventListener("visibilitychange", () => document.hidden ? suspend() : resume());
+  window.addEventListener("offline", () => { suspend(); disconnected = true; renderSync(); });
+  const afterEdit = () => { if (pendingRefresh) scheduleCheck(80); };
+  document.addEventListener("ledger-modal-closed", afterEdit);
+  document.addEventListener("focusout", afterEdit);
+  // Only relay an invalidation. Each tab verifies its own session and version.
+  if ("BroadcastChannel" in window) {
+    try {
+      const updates = new BroadcastChannel("ledger-updates");
+      window.addEventListener("ledger-write", () => updates.postMessage("changed"));
+      updates.onmessage = () => scheduleCheck(80);
+    } catch {
+      // Storage-restricted WebViews can still use the foreground check.
+    }
+  }
 }
 
 // Explicit saves and uncertain responses retain only a whitelisted command.

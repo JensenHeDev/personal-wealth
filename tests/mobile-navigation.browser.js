@@ -15,7 +15,7 @@
     throw Error(message);
   };
   const ready = key => until(() => $("#tab-content").dataset.view === key &&
-    !$("#app").hasAttribute("aria-busy") && !$("#retry-tab"), "未完成切页 " + key);
+    !$("#app").matches("[aria-busy],[data-refreshing]") && !$("#retry-tab"), "未完成切页 " + key);
   const hit = element => {
     const b = element.getBoundingClientRect();
     const receiver = document.elementFromPoint(b.x+b.width/2, b.y+b.height/2);
@@ -49,7 +49,8 @@
       hit(btn);
       check(tabs.isConnected && btn.matches(".selected[aria-current=page]") &&
         $(".workspace-title h1").textContent === btn.title, "底栏或标题反馈延迟 " + key);
-      check($("#tab-content [role=status]") && !$("#tab-content").dataset.view, "旧数据残留");
+      check($("#tab-content").dataset.view === key && $("#tab-content").childElementCount &&
+        !$("#tab-content .tab-status"), "首帧缺少目标页内容 " + key);
       maxFeedback = Math.max(maxFeedback, performance.now()-start);
       if (i%5 === 0) await wait(100);
       else await wait(15);
@@ -79,6 +80,8 @@
     mode = "offline";
     hit(button("accounts"));
     await until(() => $("#retry-tab"), "断线后没有重试入口");
+    check($("#tab-content").dataset.view === "accounts" && !$("#tab-content .tab-status"),
+      "后台更新失败清空了账户内容");
     mode = "normal";
     hit($("#retry-tab"));
     await ready("accounts");

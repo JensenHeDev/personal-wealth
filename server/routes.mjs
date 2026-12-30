@@ -52,7 +52,7 @@ import {
   seedDefaultAccountsForNewUser,
 } from "./summary.mjs";
 
-import { syncEntry, syncVersion } from "./sync.mjs";
+import { syncEntry } from "./sync.mjs";
 
 function sendJson(res, status, data, extraHeaders = {}) {
   if (status >= 400 && res._idemKey) {
@@ -273,7 +273,10 @@ export async function handleApiRequest(req, res, urlObj) {
     }
 
     // === 以下所有接口均强制要求已登录，并严格按 user.id 隔离个人数据 ===
-    const user = await getUserFromRequest(req);
+    // Read the watermark in the authenticated SELECT, before any dashboard
+    // reads. A concurrent write must never mark an older result as current.
+    const versioned = method === "GET" && ["/api/dashboard","/api/pages","/api/sync/version"].includes(pathname);
+    const user = await getUserFromRequest(req, versioned);
     if (!user) {
       return sendJson(res, 401, { error: "登录会话已失效，请重新登录" });
     }
@@ -282,7 +285,7 @@ export async function handleApiRequest(req, res, urlObj) {
       return sendJson(res, 401, { error: "账本已切换，请重新登录" });
     }
     if (pathname === "/api/sync/version" && method === "GET") {
-      return sendJson(res, 200, await syncVersion(user.id));
+      return sendJson(res, 200, {owner:user.id, version:user.ledgerVersion, today:getLocalDateString()});
     }
     if (pathname === "/api/sync/entries" && method === "POST") {
       return sendJson(res, 200, await syncEntry(user.id, await readJsonBody(req)));
@@ -303,7 +306,8 @@ export async function handleApiRequest(req, res, urlObj) {
     }
 
     if (pathname === "/api/pages" && method === "GET") {
-      return sendJson(res,200,await getPageUpdate(await getDb(),user.id,getLocalDateString(),searchParams.get("scope"),searchParams));
+      const page = await getPageUpdate(await getDb(),user.id,getLocalDateString(),searchParams.get("scope"),searchParams);
+      return sendJson(res,200,{...page,version:user.ledgerVersion});
     }
 
     // 5. 仪表盘聚合数据
@@ -311,7 +315,13 @@ export async function handleApiRequest(req, res, urlObj) {
       const dateParam = searchParams.get("date") || undefined;
       const scope = searchParams.get("scope") || "full";
       // A concurrent change during the read must leave an older watermark.
-      const { version } = await syncVersion(user.id);
+      const version = user.ledgerVersion, today = getLocalDateString();
+      // The caller already has this exact query in memory. Authenticate and
+      // check the owner above, then validate the day and the database watermark.
+      if (expectedOwner && !dateParam && req.headers["x-dashboard-version"] === today + "/" + version &&
+          ["overview","accounts","expenses","bills","history","wool","stockpile","flow","review"].includes(scope)) {
+        return sendJson(res, 200, {unchanged:true, owner:user.id, today, version});
+      }
       const payload = await getDashboardPayload(user, scope === "review" ? undefined : dateParam, scope, searchParams);
       payload.ledgerVersion = version;
       if (scope === "review") payload.review = await buildReview(payload, searchParams.get("period"));

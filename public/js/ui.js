@@ -49,16 +49,11 @@ function trapTab(event, dialog) {
 let restoreModalFocus = null;
 let unmountModal = null;
 let modalDirty = false;
-let modalCloseTimer = null;
 
 export function setModalDirty(flag) {
   modalDirty = Boolean(flag);
   const note = modalRoot.querySelector("[data-sync-note]");
   if (note) note.dataset.dirty = String(modalDirty);
-}
-
-function skipExitAnimation() {
-  return matchMedia("(max-width: 768px), (pointer: coarse), (prefers-reduced-motion: reduce)").matches;
 }
 
 function disposeModal() {
@@ -72,32 +67,22 @@ function disposeModal() {
   }
 }
 
-export function closeModal(immediate = false) {
+export function closeModal() {
   activeConfirmClose?.();
   modalDirty = false;
   clearModalRequestKey();
-  if (modalCloseTimer) {
-    clearTimeout(modalCloseTimer);
-    modalCloseTimer = null;
+  // Release hit testing and focus in this event, including on desktop.
+  // Waiting for an exit animation used to swallow the next navigation click.
+  disposeModal();
+  modalRoot.replaceChildren();
+  modalRoot.inert = appRoot.inert = !!activeConfirmClose;
+  const restore = restoreModalFocus;
+  restoreModalFocus = null;
+  try {
+    restore?.();
+  } finally {
+    document.dispatchEvent(new Event("ledger-modal-closed"));
   }
-  const bg = modalRoot.querySelector(".modal-backdrop");
-  function finish() {
-    disposeModal();
-    modalRoot.replaceChildren();
-    modalCloseTimer = null;
-    modalRoot.inert = appRoot.inert = !!activeConfirmClose;
-    const restore = restoreModalFocus;
-    restoreModalFocus = null;
-    try {
-      restore?.();
-    } finally {
-      document.dispatchEvent(new Event("ledger-modal-closed"));
-    }
-  }
-  // The next touch may arrive before a closing animation or timer runs.
-  if (!bg || immediate || skipExitAnimation()) return finish();
-  bg.classList.add("is-closing");
-  modalCloseTimer = setTimeout(finish, 115);
 }
 
 export function bindSafeSubmit(formEl, asyncHandler, loadingText = "正在保存…") {
@@ -205,14 +190,9 @@ export function confirmDialog({
       settled = true;
       activeConfirmClose = null;
       window.removeEventListener("keydown", onKey, true);
-      bg.classList.add("is-closing");
-      host.inert = true;
-      bg.removeAttribute("aria-modal");
-      bg.querySelector(".confirm-title").removeAttribute("id");
+      host.remove();
       modalRoot.inert = false;
       appRoot.inert = !!modalRoot.firstElementChild;
-      if (skipExitAnimation()) host.remove();
-      else setTimeout(() => host.remove(), 115);
       resolve(result);
       restore();
     }
@@ -240,7 +220,7 @@ export function confirmDialog({
 
 export async function requestCloseModal() {
   if (activeConfirmClose) return activeConfirmClose();
-  if (modalCloseTimer || !modalRoot.firstElementChild) return;
+  if (!modalRoot.firstElementChild) return;
   if (modalRoot.querySelector('[aria-busy="true"], [data-busy="1"], .statement-stage[inert]')) {
     showToast("正在处理，请稍候");
     return;
@@ -272,10 +252,6 @@ export function bindModalDismiss(dispose = null) {
   unmountModal = dispose;
   restoreModalFocus ||= rememberFocus();
   appRoot.inert = true;
-  if (modalCloseTimer) {
-    clearTimeout(modalCloseTimer);
-    modalCloseTimer = null;
-  }
   modalDirty = false;
   resetModalRequestKey();
   const bg = document.getElementById("modal-bg");

@@ -48,5 +48,10 @@ export async function apiFetch(url, options = {}) {
     err.status = res.status;
     throw err;
   }
+  // Notify sibling tabs only after the server acknowledges a mutation.
+  // No form contents, identifiers or account data leave this page.
+  if (method !== "GET" && ledgerOwner && !url.startsWith("/api/auth/")) {
+    window.dispatchEvent(new Event("ledger-write"));
+  }
   return data;
 }

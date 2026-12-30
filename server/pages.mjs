@@ -154,7 +154,11 @@ async function expenses(db,user,today,q) {
     where += " AND "+matches(db,text);
     args.push(search);
   }
-  const [totals,monthly,categories,byDay,income] = await Promise.all([
+  // Page one always starts at zero, even when empty. Select its IDs alongside
+  // the totals instead of spending another remote round trip on the common path.
+  const selectIds = offset => db.all(`${base} SELECT j.id,j.transaction_id ${where}
+    ORDER BY j.expense_date DESC,j.created_at DESC,j.id DESC NULLS LAST,j.transaction_id LIMIT ? OFFSET ?`,[...args,size,offset]);
+  const [totals,monthly,categories,byDay,income,firstIds] = await Promise.all([
     db.get(`${base} SELECT COUNT(*) AS cnt,COALESCE(SUM(CASE WHEN j.reversed_on IS NOT NULL THEN 0 WHEN j.kind='expense' THEN -j.amount_cents
       WHEN j.kind IN ('income','refund') THEN j.amount_cents ELSE 0 END),0) AS net_cents ${where}`,args),
     db.get(`${base} SELECT COUNT(*) AS cnt FROM journal j WHERE ${condition} AND j.expense_date BETWEEN ? AND ?`,monthlyArgs),
@@ -164,10 +168,10 @@ async function expenses(db,user,today,q) {
       WHERE user_id=? AND (expense_date BETWEEN ? AND ? OR expense_date=?) GROUP BY expense_date`,[user,shift(today,-13),today,day]),
     db.get(`SELECT SUM(amount_cents) AS total_cents,SUM(CASE WHEN mode='account' THEN amount_cents ELSE 0 END) AS posted_cents
       FROM cash_transactions WHERE user_id=? AND posted_on BETWEEN ? AND ? AND kind='income' AND reversed_on IS NULL`,[user,start,end]),
+    Number(q.get("page")) <= 1 ? selectIds(0) : null,
   ]);
   const page = {...pagination(totals,q.get("page")),monthly:monthly.cnt,net:totals.net_cents};
-  const ids = await db.all(`${base} SELECT j.id,j.transaction_id ${where}
-    ORDER BY j.expense_date DESC,j.created_at DESC,j.id DESC NULLS LAST,j.transaction_id LIMIT ? OFFSET ?`,[...args,size,page.startIdx]);
+  const ids = firstIds ?? await selectIds(page.startIdx);
   const old = ids.filter(r=>r.id).map(r=>r.id), tx = ids.filter(r=>r.transaction_id).map(r=>r.transaction_id);
   const list = rows => rows.map(()=>"?").join(",");
   const [expenseRecords,cashTransactions] = await Promise.all([

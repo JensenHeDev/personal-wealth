@@ -63,7 +63,7 @@ const STATIC_PATHS = [
   "/vendor/sheetjs/dist/cpexcel.full.mjs",
   "/vendor/sheetjs/xlsx.mjs",
 ];
-const REVISION = "672d3370f62cf5a103c1efde6bbb7c86e6c6a18ee549ffea66480840c2995e7c";
+const REVISION = "14f4b032f5866a50589ed3ae69dc6a7c18b2bc552fb2325794fda713e2275372";
 const CACHE_NAME = `personal-ledger-shell-v2-${REVISION}`;
 const MIME = {
   html: ["text/html"],

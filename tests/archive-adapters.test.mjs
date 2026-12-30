@@ -7,6 +7,7 @@ import { migrate } from "../server/migrations.mjs";
 import { removeSnapshot, snapshotBatch } from "../server/archive.mjs";
 import { readPage } from "../server/pages.mjs";
 import { getLocalDateString } from "../server/money.mjs";
+import { getDashboardPayload } from "../server/summary.mjs";
 
 test("libSQL 内存库 · 归档写入计数、首次原值、分页及同批失败回滚", async t => {
   const client = createClient({ url: ":memory:" });
@@ -35,6 +36,34 @@ test("libSQL 内存库 · 归档写入计数、首次原值、分页及同批失
   assert.equal((await page("history")).archive.recent[0].status,"deleted");
 });
 
+test("libSQL 切页 · 只读批次与逐条结果一致，不混用用户和写入事务", async t => {
+  const client = createClient({url:":memory:"});
+  t.after(() => client.close());
+  const db = await migrate(await initializeLibsql(client));
+  const today = getLocalDateString();
+  for (const id of [1,2]) {
+    await db.run("INSERT INTO users(id,username,password_hash,created_at) VALUES (?,?, '',?)",[id,"fixture"+id,today]);
+    await db.run("INSERT INTO cash_reserves(user_id,amount_cents) VALUES (?,?)",[id,id*100]);
+  }
+  const reads = [];
+  const batch = client.batch.bind(client);
+  client.batch = (items,mode) => {
+    assert.equal(mode,"read");
+    reads.push(items.length);
+    return batch(items,mode);
+  };
+  const query = new URLSearchParams("page=1");
+  for (const scope of ["overview","accounts","expenses","bills","history","wool","stockpile","flow","review"]) {
+    const load = (id,source) => getDashboardPayload({id},today,scope,query,source);
+    const single = {...db,readBatch:undefined};
+    const expected = await Promise.all([load(1,single),load(2,single)]);
+    reads.length = 0;
+    const actual = await Promise.all([load(1,db),load(2,db)]);
+    assert.deepEqual(actual,expected,scope);
+    assert.equal(reads.filter(n=>n>8).length,2,scope);
+  }
+});
+
 test("Neon 驱动 · 模拟传输核对整批 fullResults、参数序号和受影响行数", async t => {
   // Only the driver serializes and parses the batch. No network or PostgreSQL server.
   const prior = neonConfig.fetchFunction;
@@ -59,4 +88,13 @@ test("Neon 驱动 · 模拟传输核对整批 fullResults、参数序号和受�
   }
   assert.match(sent[1].query,/json_agg\(json_build_object/);
   assert.deepEqual(await db.batch([]),[]);
+  neonConfig.fetchFunction = async (_url, options) => {
+    const {queries} = JSON.parse(options.body);
+    assert.deepEqual(queries.map(q => q.query),["SELECT $1 AS id","SELECT $1 AS id"]);
+    return Response.json({results:queries.map((q,i) => ({
+      fields:[{name:"id",dataTypeID:20}], rows:i ? [] : [[String(q.params[0])]], command:"SELECT", rowCount:i ? 0 : 1,
+    }))});
+  };
+  const reads = await db.readBatch([{sql:"SELECT ? AS id",params:[7]},{sql:"SELECT ? AS id",params:[8]}]);
+  assert.deepEqual(reads,[[{id:7}],[]]);
 });

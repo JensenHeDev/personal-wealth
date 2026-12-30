@@ -108,7 +108,8 @@ button:focus-visible,a:focus-visible,summary:focus-visible { outline:3px solid v
 }
 .workspace .page-container {padding:0 0 50px;max-width:none;width:100%;gap:18px}
 .tab-status {display:grid;justify-items:center;gap:16px;padding:48px 16px;color:var(--ink-secondary);text-align:center}
-.tab-status .btn {min-height:44px}
+.tab-status .btn, #refresh-error .btn {min-height:44px}
+#refresh-error {display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;font-size:14px}
 .workspace .card {min-width:0;padding:22px;box-shadow:var(--shadow-card)}
 .archive-caption,.panel-top {justify-content:space-between;gap:10px;flex-wrap:wrap}
 .archive-caption {color:var(--muted);font-size:13px}

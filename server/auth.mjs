@@ -183,7 +183,7 @@ export async function revokeSessionByRequest(req) {
   return `${SESSION_COOKIE_NAME}=; HttpOnly; Path=/; SameSite=Lax; Max-Age=0`;
 }
 
-export async function getUserFromRequest(req) {
+export async function getUserFromRequest(req, withVersion = false) {
   const cookies = parseCookies(req.headers.cookie);
   const rawToken = cookies[SESSION_COOKIE_NAME];
   if (!rawToken) return null;
@@ -198,8 +198,10 @@ export async function getUserFromRequest(req) {
   const db = await getDb();
   const row = await db.get(
     `SELECT u.id, u.username, u.stockpile_valuation_mode, u.monthly_budget_cents, s.expires_at
+       ${withVersion ? ", v.revision AS ledger_version" : ""}
      FROM sessions s
      JOIN users u ON u.id = s.user_id
+     ${withVersion ? "LEFT JOIN ledger_versions v ON v.user_id = u.id" : ""}
      WHERE s.token_hash = ?`,
     [tokenHash]
   );
@@ -212,6 +214,7 @@ export async function getUserFromRequest(req) {
 
   return {
     id: Number(row.id),
+    ...(withVersion ? {ledgerVersion:Number(row.ledger_version ?? 0)} : {}),
     username: row.username,
     stockpile_valuation_mode: row.stockpile_valuation_mode,
     monthly_budget_cents: Number(row.monthly_budget_cents ?? 0),

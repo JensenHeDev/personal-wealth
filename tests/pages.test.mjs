@@ -7,7 +7,7 @@ Object.defineProperty(globalThis,"localStorage",{configurable:true,value:{getIte
 globalThis.window = {matchMedia:()=>({matches:false})};
 globalThis.document = {querySelector:()=>null,documentElement:{dataset:{},style:{}}};
 const {state,resetSession} = await import("../public/js/state.js");
-const {fetchPage,invalidatePages,readDashboardPage} = await import("../public/js/pages.js");
+const {fetchPage,invalidatePages,readDashboardPage,clearDashboardHistory,preparedDashboard,prepareNavigation} = await import("../public/js/pages.js");
 
 function setup(t,tab) {
   resetSession();
@@ -86,6 +86,158 @@ test("切页 · 取消等待中的刷新不应中止仍在操作的筛选",async
   requests[1].respond({});
   assert.equal(await change,true);
   assert.equal(requests.length,2);
+});
+
+test("回访页面 · 原样复用需要服务端确认，不混用筛选、写后刷新或跨登录结果",async t=>{
+  setup(t,"expenses");
+  const payload = {user:{id:1},today:"2026-01-01",ledgerVersion:7,page:{page:1}};
+  state.dashboard = {...payload};
+  const seen = [];
+  let reply = payload;
+  t.mock.method(globalThis,"fetch",async (_url,{headers})=>{
+    seen.push(headers["X-Dashboard-Version"]);
+    return Response.json(reply);
+  });
+  const read = (reuse=true) => readDashboardPage("expenses","/api/dashboard?scope=expenses",()=>true,undefined,0,reuse);
+  const first = await read();
+  first.page.page = 10;
+  reply = {unchanged:true,owner:1,today:payload.today,version:7};
+  assert.equal((await read()).page.page,1);
+  assert.equal(seen.at(-1),"2026-01-01/7");
+  reply = {...reply,owner:2};
+  await assert.rejects(read(),{status:401});
+  reply = payload;
+  state.expenseSearch = "分类";
+  await read();
+  assert.equal(seen.at(-1),undefined);
+  await read(false);
+  assert.equal(seen.at(-1),undefined);
+  clearDashboardHistory();
+  await read();
+  assert.equal(seen.at(-1),undefined);
+  clearDashboardHistory();
+});
+
+test("首帧 · 总览附带的首屏可同步打开，跨登录、版本、日期和筛选均隔离",async t=>{
+  resetSession();
+  t.after(clearDashboardHistory);
+  const today = new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Shanghai"}).format(new Date());
+  const live = {user:{id:1},today,ledgerVersion:12,scope:"overview"};
+  const data = {...live,navigation:{
+    accounts:{investmentEvents:[]},bills:{billPlans:[]},flow:{},
+    expenses:{owner:1,today,page:{page:1},expenseSummary:{categories:[]}},
+  }};
+  const calls = [];
+  t.mock.method(globalThis,"fetch",async url=>{calls.push(url);return Response.json(data)});
+  state.authenticated = true;
+  state.dashboard = await readDashboardPage("overview","/api/dashboard?scope=overview",()=>true);
+  assert.deepEqual(calls,["/api/dashboard?scope=overview&navigation=1"]);
+  assert.equal(state.dashboard.navigation,undefined);
+  for (const tab of ["accounts","bills","expenses","flow","overview"]) {
+    assert.equal(preparedDashboard(tab).scope,tab);
+  }
+  preparedDashboard("expenses").page.page = 8;
+  assert.equal(preparedDashboard("expenses").page.page,1);
+  state.expenseFilterMonth = today.slice(0,7);
+  assert.equal(preparedDashboard("expenses")?.page.page,1);
+  state.expenseFilterMonth = "2000-01";
+  assert.equal(preparedDashboard("expenses"),undefined);
+  state.expenseFilterMonth = "";
+  state.expenseSearch = "条件";
+  assert.equal(preparedDashboard("expenses"),undefined);
+  state.expenseSearch = "";
+  state.chartRange = "all";
+  assert.equal(preparedDashboard("overview"),undefined);
+  for (const change of [{user:{id:2}},{ledgerVersion:13},{today:"2001-01-01"}]) {
+    state.dashboard = {...live,...change};
+    assert.equal(preparedDashboard("accounts"),undefined);
+  }
+  state.dashboard = live;
+  state.authenticated = false;
+  assert.equal(preparedDashboard("bills"),undefined);
+  state.authenticated = true;
+  clearDashboardHistory();
+  assert.equal(preparedDashboard("bills"),undefined);
+  assert.equal(calls.length,1);
+});
+
+test("保存后 · 取回精确的收支筛选和其余四页，同一页核对后保留已挂载对象",async t=>{
+  resetSession();
+  clearDashboardHistory();
+  t.after(clearDashboardHistory);
+  const today = new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Shanghai"}).format(new Date());
+  const base = {user:{id:1},today,ledgerVersion:9,scope:"overview"};
+  state.authenticated = true;
+  state.activeTab = "expenses";
+  state.expenseSearch = "餐 & 茶";
+  state.expensePage = 2;
+  const journal = {owner:1,today,page:{page:2},expenseRecords:[{id:11}]};
+  const nav = {expenses:journal,bills:{billPlans:[]},accounts:{portfolios:[]},flow:{}};
+  const requests = [];
+  let reply = {...base,navigation:nav};
+  t.mock.method(globalThis,"fetch",async url=>{
+    requests.push(new URL(url,"http://127.0.0.1").searchParams);
+    return Response.json(reply);
+  });
+  const read = reuse=>readDashboardPage("expenses","/api/dashboard?scope=expenses",()=>true,undefined,0,reuse);
+  state.dashboard = await read(false);
+  assert.equal(requests.length,1);
+  assert.equal(requests[0].get("navigation"),"journal");
+  assert.equal(requests[0].get("q"),state.expenseSearch);
+  assert.equal(requests[0].get("page"),"2");
+  assert.equal(state.dashboard.scope,"expenses");
+  assert.deepEqual(preparedDashboard("expenses").expenseRecords,journal.expenseRecords);
+  for (const key of ["overview","accounts","bills","flow"]) {
+    assert.equal(preparedDashboard(key).ledgerVersion,9);
+    assert.equal(preparedDashboard(key).page,undefined);
+  }
+  reply = {unchanged:true,owner:1,version:9,today};
+  assert.equal(await read(true),state.dashboard);
+  reply = {...journal,version:9,expenseRecords:[{id:12}]};
+  assert.equal(await fetchPage("expenses",{expenseSearch:"选择一"}),true);
+  assert.equal(preparedDashboard("expenses").expenseRecords[0].id,12);
+  reply = {...journal,version:10};
+  assert.equal(await fetchPage("expenses",{expenseSearch:"选择二"}),true);
+  assert.equal(preparedDashboard("expenses"),undefined);
+  state.expenseSearch = "";
+  assert.equal(preparedDashboard("expenses"),undefined);
+});
+
+test("新客户端连接旧服务 · 不会把总览挂在收支页",async t=>{
+  resetSession();
+  clearDashboardHistory();
+  t.after(clearDashboardHistory);
+  state.authenticated = true;
+  const calls = [];
+  t.mock.method(globalThis,"fetch",async url=>{
+    const scope = new URL(url,"http://127.0.0.1").searchParams.get("scope");
+    calls.push(scope);
+    return Response.json({user:{id:1},scope});
+  });
+  const result = await readDashboardPage("expenses","/api/dashboard?scope=expenses",()=>true);
+  assert.deepEqual(calls,["overview","expenses"]);
+  assert.equal(result.scope,"expenses");
+});
+
+test("首帧 · 退出后才返回的预取不能重新填充缓存",async t=>{
+  resetSession();
+  state.authenticated = true;
+  state.dashboard = {user:{id:1},today:new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Shanghai"}).format(new Date()),ledgerVersion:3};
+  const waits = [];
+  t.mock.method(globalThis,"fetch",(url,{signal})=>new Promise(resolve=>waits.push({url,signal,resolve})));
+  Object.defineProperty(navigator,"onLine",{value:true,configurable:true});
+  t.after(()=>{ delete navigator.onLine; });
+  prepareNavigation();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(waits.length,2);
+  clearDashboardHistory();
+  for (const {signal,resolve} of waits) {
+    assert.ok(signal.aborted);
+    resolve(Response.json({...state.dashboard,scope:"accounts"}));
+  }
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(preparedDashboard("accounts"),undefined);
+  assert.equal(waits.length,2);
 });
 
 test("历史翻页 · 失败留在原页，拒绝跨日跨用户响应及离开后的结果",async t=>{

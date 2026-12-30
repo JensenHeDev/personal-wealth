@@ -473,6 +473,10 @@ export async function initializeLibsql(client) {
   return {
     dialect: "turso",
     restoreBatch: statements => libsqlRestore(client, statements),
+    async readBatch(statements) {
+      const results = await client.batch(statements.map(({sql,params}) => ({sql,args:params})), "read");
+      return results.map(result => result.rows.map(normalizeRow));
+    },
     async get(sql, params = []) {
       const res = await client.execute({ sql, args: params });
       return normalizeRow(res.rows[0]);
@@ -511,6 +515,13 @@ export async function initializePostgres(sqlClient, connect) {
 
   return {
     dialect: "postgres",
+    async readBatch(statements) {
+      const results = await sqlClient.transaction(txn =>
+        statements.map(({sql,params}) => txn.query(convertQuestionMarksToPg(sql),params)),
+        {readOnly:true}
+      );
+      return results.map(rows => rows.map(normalizeRow));
+    },
     async restoreBatch(statements) {
       let bytes = 0;
       for (const stmt of statements) {

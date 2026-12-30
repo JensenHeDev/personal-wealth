@@ -1,4 +1,4 @@
-import "./isolated-env.mjs";
+import { listenForTests } from "./isolated-env.mjs";
 import { createHash, randomUUID } from "node:crypto";
 import { MAX_FILE_BYTES, MAX_PART_BODY, PART_BYTES } from "../server/restore.mjs";
 import { MAX_RESTORE_BYTES, unpackBackup } from "../server/backup.mjs";
@@ -33,7 +33,7 @@ async function startTestServer() {
   process.env.ALLOW_REGISTRATION = "true";
   resetDbForTesting(new DatabaseSync(":memory:"));
   const server = createAppServer();
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  await listenForTests(server);
   const { port } = server.address();
   const baseUrl = `http://127.0.0.1:${port}`;
   return { server, baseUrl };
@@ -433,7 +433,7 @@ test("端到端核验：安全认证、权限隔离、防敏感卡号、资产�
 
   // 验证 Vercel Serverless Rewrite 入口 (/api/index?__path=auth/status)
   const vercelSimServer = http.createServer((req, res) => vercelHandler(req, res));
-  await new Promise((resolve) => vercelSimServer.listen(0, "127.0.0.1", resolve));
+  await listenForTests(vercelSimServer);
   t.after(() => vercelSimServer.close());
   const vPort = vercelSimServer.address().port;
   const vRes = await fetch(`http://127.0.0.1:${vPort}/api/index?__path=auth/status`);
@@ -921,6 +921,14 @@ test("四年隔离样本的总览体积、快照邻接更新以及带计划的�
   assert.equal(home.woolRecords.length,0);
   assert.equal(home.cashTransactions,undefined);
   assert.equal(home.snapshots.length,90);
+  const started = performance.now();
+  const primary = await load("overview&navigation=1");
+  const elapsed = Math.round(performance.now() - started);
+  const bundledBytes = Buffer.byteLength(JSON.stringify(primary));
+  assert.ok(bundledBytes < 250*1024);
+  assert.ok(primary.navigation.expenses.expenseRecords.length + primary.navigation.expenses.cashTransactions.length <= 10);
+  assert.equal(primary.ledgerVersion, home.ledgerVersion);
+  t.diagnostic(`4-year ledger: overview ${bytes} B, primary tabs ${bundledBytes} B, loopback ${elapsed} ms`);
   const sizes = [];
   for (const [scope,params,total,key] of [
     ["history","",1460,"snapshots"],["wool","&status=sold&q=模拟抵扣",1460,"woolRecords"],
@@ -1123,7 +1131,7 @@ test("分块、解压和预解析请求体边界，重算校验码也不能绕�
     if (req.url.includes("import/start")) req.body = [huge,JSON.stringify(huge),Buffer.from(JSON.stringify(huge))][Number(req.headers["x-fixture"])];
     return vercelHandler(req,res);
   });
-  await new Promise(resolve => sim.listen(0,"127.0.0.1",resolve));
+  await listenForTests(sim);
   t.after(()=>sim.close());
   const edge = createClient("http://127.0.0.1:"+sim.address().port);
   assert.equal((await edge.request("/api/auth/register",{method:"POST",body:{username:"fixture3",password:randomUUID()}})).status,200);
@@ -1199,6 +1207,54 @@ test("智能记账 · 确认前零写入，纠正分类后离线重放和撤销�
   assert.equal((await undo(candidate.entry,after.revision)).data.deduplicated,true);
   assert.equal((await send()).status,409);
   assert.equal((await fund()).balance_cents,100000);
+});
+
+test("切页复用 · 仅当前登录、归属、日期和版本一致时省略聚合，写入后返回新数据", async t => {
+  const { client, post, activation } = await cashSample(t);
+  const url = "/api/dashboard?scope=accounts";
+  const {data:before} = await client.request(url);
+  const {user:{id}, today, ledgerVersion} = before;
+  const headers = {"X-Ledger-Owner":String(id),"X-Dashboard-Version":today + "/" + ledgerVersion};
+  const read = (extraHeaders=headers) => client.request(url,{extraHeaders});
+  const match = await read();
+  assert.deepEqual(match.data,{unchanged:true,owner:id,today,version:ledgerVersion});
+  assert.equal(match.headers.get("cache-control"),"no-store");
+  assert.equal((await read({...headers,"X-Ledger-Owner":String(id+1)})).status,401);
+  assert.equal((await read({"X-Dashboard-Version":headers["X-Dashboard-Version"]})).data.scope,"accounts");
+  assert.equal((await read({...headers,"X-Dashboard-Version":"2000-01-01/"+ledgerVersion})).data.scope,"accounts");
+  assert.equal((await post("cash-ledger",activation)).status,200);
+  const changed = await read();
+  assert.equal(changed.data.scope,"accounts");
+  assert.ok(changed.data.ledgerVersion > ledgerVersion);
+});
+
+test("手机导航 · 一次总览包含同账本默认首屏，不扩大普通查询或导出", async t => {
+  const { client, post, load } = await sampleLedger(t);
+  const today = getLocalDateString();
+  assert.equal((await post("expenses",{expense_date:today,category:"dining",amount_yuan:"28.5"})).status,200);
+  const normal = await load("overview");
+  assert.equal(normal.navigation,undefined);
+  const {data:bundle,headers} = await client.request("/api/dashboard?scope=overview&navigation=1");
+  assert.equal(headers.get("cache-control"),"no-store");
+  const nav = bundle.navigation;
+  assert.deepEqual(Object.keys(nav).sort(),["accounts","bills","expenses","flow"]);
+  assert.equal(bundle.ledgerVersion,normal.ledgerVersion);
+  assert.equal(nav.expenses.owner,normal.user.id);
+  assert.equal(nav.expenses.today,today);
+  for (const key of ["accounts","expenses","bills"]) {
+    const direct = await load(key === "expenses" ? "expenses&page=1" : key);
+    for (const field of Object.keys(nav[key])) assert.deepEqual(nav[key][field],direct[field],key+" "+field);
+  }
+  const filters = "page=2&range=all&category=transport&q=sample";
+  const filtered = await load("overview&navigation=journal&"+filters);
+  const direct = await load("expenses&"+filters);
+  assert.equal(filtered.navigation.expenses.page.total,0);
+  assert.equal(filtered.expenseRecords.length,1);
+  for (const [key,value] of Object.entries(filtered.navigation.expenses)) assert.deepEqual(value,direct[key],key);
+  const detail = await client.request("/api/pages?scope=expenses&"+filters);
+  assert.equal(detail.data.version,filtered.ledgerVersion);
+  assert.equal((await load("overview&navigation=1&date="+today)).navigation,undefined);
+  assert.equal((await load("bills&navigation=1")).navigation,undefined);
 });
 
 test("离线草稿 · 只读探测、跨端版本守卫、并发重放、切换用户及撤销后回执", async t => {

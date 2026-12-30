@@ -1,14 +1,6 @@
-import { getDb } from "./db.mjs";
-import { getLocalDateString } from "./money.mjs";
 import { conflict, validKey } from "./planning.mjs";
 import { recordCash } from "./cash.mjs";
 import { settlePlan } from "./payments.mjs";
-
-export async function syncVersion(userId) {
-  const db = await getDb();
-  const row = await db.get("SELECT revision FROM ledger_versions WHERE user_id=?", [userId]);
-  return { owner: Number(userId), version: Number(row?.revision ?? 0), today: getLocalDateString() };
-}
 
 // A probe never creates a missing row. Resolve existing receipts through the
 // original business validators, including reversed entries and reused IDs.
