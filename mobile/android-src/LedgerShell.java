@@ -4,6 +4,7 @@ import android.Manifest;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
@@ -38,6 +39,9 @@ public final class LedgerShell extends Plugin {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private WebView web;
+    private LedgerWindow ledger;
+    private SharedPreferences preferences;
+    private String preset;
     private LedgerActions actions;
     private boolean bundled;
     private String launch;
@@ -54,8 +58,7 @@ public final class LedgerShell extends Plugin {
         applyInsets();
         String server = getBridge().getConfig().getServerUrl();
         String[] navigation = getBridge().getConfig().getAllowNavigation();
-        if ((server != null && !server.isEmpty()) || (navigation != null && navigation.length != 0)
-            || !WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return;
+        if ((server != null && !server.isEmpty()) || (navigation != null && navigation.length != 0)) return;
 
         try (InputStream asset = getContext().getAssets().open("public/ledger.html")) {
             bundled = asset.read() != -1;
@@ -68,6 +71,14 @@ public final class LedgerShell extends Plugin {
         getActivity().getOnBackPressedDispatcher().addCallback(getActivity(), new OnBackPressedCallback(true) {
             @Override public void handleOnBackPressed() { back(); }
         });
+        preferences = getContext().getSharedPreferences("ledger-connection", Activity.MODE_PRIVATE);
+        preset = getConfig().getString("defaultUrl", "");
+        launch = LedgerActions.consume(getActivity().getIntent(), bundled);
+        actions.shortcuts(bundled);
+        String address = startup(preset, preferences.getString("service", null), "open-settings".equals(launch));
+        // 先覆盖本地设置页，冷启动时不显示网址表单，也不依赖网页模拟一次点击。
+        if (!bundled && address != null) openLedger(address);
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return;
         WebViewCompat.addWebMessageListener(web, "LedgerPort", Collections.singleton(ORIGIN),
             (view, message, source, top, reply) -> {
                 if (view != web || !top || !ORIGIN.equals(source.toString())) return;
@@ -75,8 +86,22 @@ public final class LedgerShell extends Plugin {
                     // 不把消息正文、地址或底层异常送入日志。
                 }
             });
-        launch = LedgerActions.consume(getActivity().getIntent(), bundled);
-        actions.shortcuts(bundled);
+    }
+
+    private void openLedger(String address) {
+        if (ledger != null) return;
+        ledger = new LedgerWindow(web, address,
+            () -> preferences.edit().putString("service", address).apply(),
+            () -> {
+                closeLedger();
+                launch = "connection-error";
+                deliverLaunch();
+            });
+    }
+
+    private void closeLedger() {
+        if (ledger != null) ledger.close();
+        ledger = null;
     }
 
     private void applyInsets() {
@@ -89,6 +114,7 @@ public final class LedgerShell extends Plugin {
                 || params.rightMargin != safe.right || params.bottomMargin != safe.bottom) {
                 params.setMargins(safe.left, safe.top, safe.right, safe.bottom);
                 view.setLayoutParams(params);
+                if (ledger != null) ledger.syncMargins();
             }
             return WindowInsetsCompat.CONSUMED;
         });
@@ -137,8 +163,7 @@ public final class LedgerShell extends Plugin {
             client = reply;
             waiting = 0;
             if (connection(page)) {
-                String preset = getConfig().getString("defaultUrl", "");
-                result(id, null, service(preset) ? preset : "");
+                result(id, null, startup(preset, preferences.getString("service", null), false));
             } else {
                 result(id, null, new JSONObject().put("onNativeAction", true)
                     .put("showReminder", actions.reminderSupported()).put("openBackup", true).put("saveBackup", true));
@@ -151,7 +176,7 @@ public final class LedgerShell extends Plugin {
             if (id == waiting) finishBack(id, message.optBoolean("handled"));
             return;
         }
-        if (!getActivity().hasWindowFocus()) { result(id, "PERMISSION_DENIED", null); return; }
+        if (ledger != null || !getActivity().hasWindowFocus()) { result(id, "PERMISSION_DENIED", null); return; }
         if (job != null) { result(id, "BUSY", null); return; }
         boolean save = "saveBackup".equals(action);
         boolean open = "openService".equals(action);
@@ -163,8 +188,7 @@ public final class LedgerShell extends Plugin {
         Job task = job = new Job(id, action, reply);
         try {
             if (open) {
-                getActivity().startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(message.getString("url")))
-                    .addCategory(Intent.CATEGORY_BROWSABLE));
+                openLedger(message.getString("url"));
                 task.end(null, null);
             } else if ("showReminder".equals(action)) {
                 if (!actions.reminderSupported()) task.end("UNSUPPORTED", null);
@@ -243,6 +267,7 @@ public final class LedgerShell extends Plugin {
     @Override protected void handleOnNewIntent(Intent intent) {
         String action = LedgerActions.consume(intent, bundled);
         if (action == null) return;
+        if ("open-settings".equals(action)) closeLedger();
         launch = action;
         deliverLaunch();
     }
@@ -262,6 +287,10 @@ public final class LedgerShell extends Plugin {
     }
 
     private void back() {
+        if (ledger != null) {
+            if (!ledger.back()) getActivity().moveTaskToBack(true);
+            return;
+        }
         if (waiting != 0) return;
         int id = waiting = ++backId;
         if (!current(client)) { finishBack(id, false); return; }
@@ -275,7 +304,11 @@ public final class LedgerShell extends Plugin {
         if (!handled) getActivity().moveTaskToBack(true);
     }
 
+    @Override protected void handleOnPause() { if (ledger != null) ledger.pausePage(); }
+    @Override protected void handleOnResume() { if (ledger != null) ledger.resumePage(); }
+
     @Override protected void handleOnDestroy() {
+        closeLedger();
         client = null;
         waiting = 0;
         job = null;

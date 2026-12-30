@@ -60,7 +60,7 @@ node --no-warnings scripts/isolated-preview.mjs
 - 本机草稿、分类规则和纠错偏好按服务及用户隔离，退出后保留在本机，不随账本备份或跨设备迁移。清理站点数据前先处理未入账项目。防窥和深浅主题只影响显示，不能保护已下载的文件。
 - **浏览器**　在 HTTPS 或回环地址打开服务，按设置页或浏览器菜单提示安装到主屏幕。断网后重新打开首页会显示离线说明。静态缓存不保存账本接口响应、导入文件或备份。
 - **Windows**　可用桌面应用的本地账本，也可连接已有服务。本地数据库保存在应用用户目录的 `data/wealth.db`，与网页服务默认库分开。仅可信本地页面可调用系统提醒和备份文件操作，连接远端服务时使用网页功能。
-- **Android**　应用保存服务地址，点「保存并在外部打开」后由系统浏览器打开账本。当前 APK 只随包提供连接页，浏览器里的账本不能调用应用内的提醒和文件选择。详见[原生操作](docs/parallel/12-native.md)。
+- **Android 3.0.1**　首次打开直接进入[云端账本](https://personal-wealth-liart.vercel.app)登录页，登录有效时直接进入账本。长按应用图标选择「连接设置」可切换到自建 HTTPS 服务，连接失败也可以在此重试。系统浏览器的登录状态不会自动共享。详见[原生操作](docs/parallel/12-native.md)。
 
 ## 备份、换机与回退
 
@@ -111,7 +111,7 @@ npm --prefix desktop run test:ui
 npm --prefix desktop run build:win
 ```
 
-Android 需要 JDK 21、Android SDK 35 和 Build Tools。将 `JAVA_HOME` 和 `ANDROID_HOME` 指向相应目录。仅首次生成工程时运行 `add:android`，已有工程从 `sync` 开始同步原生源码、图标及版本。
+Android 需要 JDK 21、Android SDK 35 和 Build Tools。将 `JAVA_HOME` 和 `ANDROID_HOME` 指向相应目录。仅首次生成工程时运行 `add:android`，已有工程从 `sync` 开始同步原生源码、图标及版本。自建部署可在同步时用 `APP_SERVER_URL` 指定公开的 HTTPS 服务地址。该地址会写入 APK，不能包含凭据、查询参数或片段。
 
 ```sh
 npm --prefix mobile ci

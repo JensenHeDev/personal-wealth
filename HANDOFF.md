@@ -1,22 +1,23 @@
-# personal-wealth-main 5/5 DONE
+# Personal Ledger · Android 3.0.1
 
 ## 当前进度
 
-Personal Ledger 3.0.0 已完成业务与平台集成。业务线 14 个阶段、平台线 5 个阶段均已结束，无需重启自动接力。当前交付范围为 main 源码、测试、锁文件、文档与 Android 调试构建工作流。详见[使用指南](README.md)和[升级与验证记录](docs/RELEASE-3.0.0.md)。
+Android 3.0.1（30001）已完成应用内登录修复、正式构建和签名。默认连接与桌面版一致的云端服务。首次启动直接显示登录页，有效登录状态由服务管理。仅在手动打开连接设置或加载失败时显示服务地址表单。服务端和 Windows 版仍为 3.0.0。
 
 ## 已改文件
 
-- `server/`、`public/`、`frontend/` 与 `scripts/` 包含账本迁移 v10、备份 v12、收支与盘点、批量导入、投资、复盘、离线草稿、中文记账、图表及 PWA。
-- `desktop/`、`mobile/` 与 `.github/workflows/build-android.yml` 包含原生适配、隔离测试、Android 连接页和调试构建。三套 npm 清单与锁均为 3.0.0。
-- `tests/` 合并业务与平台用例，新增记账表单加载真实解析器的联调测试。`README.md`、`docs/` 和 `public/NOTICE.txt` 同步使用、升级、验证与许可说明。
+- `mobile/android-src/LedgerShell.java`、`LedgerWindow.java`、`LedgerPolicy.java` 负责启动、独立 WebView、同源导航、失败重试、地址保存和返回键。远程页面不注册原生桥。
+- `mobile/capacitor.config.js`、`mobile/www/`、`mobile/package*.json`、`mobile/prepare-android.mjs` 更新了默认地址、连接设置、版本和工程同步。
+- `mobile/check-build.mjs`、`mobile/check/LedgerPolicyTest.java`、`tests/mobile.test.mjs` 覆盖启动策略和桥隔离。`README.md`、`docs/parallel/12-native.md`、`.github/workflows/build-android.yml` 同步了使用和构建说明。
 
 ## 验证结果
 
-- `npm test` 与 `npm run test:platform -- --offline-build --require-android` 依次通过，各 200 项 Node 用例。平台回归另含隐藏 Electron、6 个视口、断网静态回退、Windows 临时构建、JVM 策略和 Android 前置检查。
-- `npm run check:ui`、`node scripts/check-source.mjs`、`node tests/pwa-assets.mjs` 已核对。130 份 JavaScript 源文件和 62 项缓存资源通过检查。
-- 单独构建 Windows x64 安装程序、便携版与 Android 调试包。Gradle `:app:assembleDebug` 强制重跑 65 项任务通过，APK 版本为 3.0.0（30000）。未做发行签名、安装交互、真机和真实云端验证。
+- `npm test` 全部 201 项通过。`npm --prefix mobile run sync`、`node mobile/check-build.mjs --require-android` 和 Gradle `:app:assembleRelease` 均通过。
+- `apksigner verify` 验证 V1、V2、V3 签名，证书与 3.0.0 正式版一致。`aapt` 核对包名及版本，`zipalign` 核对对齐。APK 内已核对默认地址和独立账本视图。
+- 云端首页返回 HTTP 200。375 像素宽的移动视口中可以看到账号和密码输入框，未提交凭据。没有连接真机，尚未验证实际覆盖安装、登录会话及系统返回键。
 
 ## 下一步清单
 
-1. 可在 [Android 构建记录](https://github.com/JensenHeDev/personal-wealth/actions/workflows/build-android.yml)按提交核对调试包。Android 目前在外部浏览器打开服务，未随包提供账本页。
-2. 正式部署或发行前，用独立环境演练备份、迁移、恢复及回退，再核对目标设备、安装签名、提醒权限和云端限制。历史开发分工仅供追溯。
+1. 从 [Android 3.0.1 正式发布页](https://github.com/JensenHeDev/personal-wealth/releases/tag/v3.0.1)获取 APK，在装有 3.0.0 正式版的测试机上验证覆盖升级。不要用 Actions 调试包覆盖正式版。
+2. 验证首次登录、重新启动、断网重试、返回键和长按图标进入「连接设置」。使用测试账号，避免操作真实账本。
+3. 后续 Android 发布继续递增版本代码并沿用正式签名。3.0.0 的服务器、桌面和数据库验证记录见[升级与验证记录](docs/RELEASE-3.0.0.md)。

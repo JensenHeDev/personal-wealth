@@ -33,7 +33,7 @@ if (!xml.includes("android.permission.POST_NOTIFICATIONS")) {
   writeFileSync(manifest, xml.replace("</manifest>", '    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n</manifest>'));
 }
 writeFileSync(gradle, build);
-for (const name of ["MainActivity", "LedgerActions", "LedgerDocuments", "LedgerPolicy", "LedgerShell"]) {
+for (const name of ["MainActivity", "LedgerActions", "LedgerDocuments", "LedgerPolicy", "LedgerShell", "LedgerWindow"]) {
   copyFileSync(join(root, "android-src", name + ".java"), join(native, name + ".java"));
 }
 for (const folder of readdirSync(join(main, "res")).filter(name => /^mipmap-\w+dpi$/.test(name))) {

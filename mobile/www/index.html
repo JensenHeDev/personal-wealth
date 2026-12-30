@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#0b0f17" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#f5f6f8" />
-    <title>Personal Ledger · 连接云端账本</title>
+    <title>Personal Ledger · 连接设置</title>
     <style>
       :root {
         color-scheme: light;
@@ -108,6 +108,7 @@
         button:hover { background: var(--primary-hover); }
       }
       button:active { background: var(--primary-hover); }
+      button:disabled { opacity: .65; cursor: wait; }
       .hint {
         margin-top: 16px;
         font-size: 0.8125rem;
@@ -118,8 +119,8 @@
   </head>
   <body>
     <main class="card">
-      <h1>Personal Ledger</h1>
-      <p>输入部署在 Vercel 或自建服务器上的账本网址，即可与电脑共用云端账本。</p>
+      <h1>连接设置</h1>
+      <p>检查网络后重新连接，或填写自建账本的 HTTPS 地址。切换服务不会迁移账本。</p>
       <form novalidate>
         <label for="server-url">云端服务网址</label>
         <input
@@ -132,9 +133,9 @@
           aria-describedby="err"
         />
         <div class="err" id="err" role="alert"></div>
-        <button id="btn-go" type="submit">保存并进入账本</button>
+        <button id="btn-go" type="submit">连接账本</button>
       </form>
-      <div class="hint">网址仅保存在本机，清除应用数据后可重新设置</div>
+      <div class="hint">下次打开应用时，将自动连接上次成功使用的服务。</div>
     </main>
     <script src="./service.js"></script>
     <script src="./android.js"></script>

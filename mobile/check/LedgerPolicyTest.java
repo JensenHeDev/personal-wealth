@@ -52,7 +52,20 @@ public class LedgerPolicyTest {
         }
         check(!allowed(LEDGER, false, "init") && !allowed(LEDGER, true, "openService"));
         check(allowed(LEDGER, true, "openBackup") && allowed(LEDGER, true, "showReminder"));
-        check(service("https://unit.invalid/ledger") && service("http://127.0.0.1:1234"));
+        String cloud = "https://unit.invalid";
+        String saved = "https://another.invalid/ledger";
+        check(service(saved) && !service("http://127.0.0.1:1234"));
+        check(cloud.equals(startup(cloud, null, false)));
+        check(cloud.equals(startup(cloud, "file:///fixture", false)));
+        check(saved.equals(startup(cloud, saved, false)));
+        check(startup(cloud, saved, true) == null);
+        check(sameService(cloud, cloud + "/?tab=day#home"));
+        check(sameService(cloud, "https://UNIT.invalid:443/login"));
+        for (String other : List.of("https://unit.invalid.example/", "https://unit.invalid:444/",
+            "http://unit.invalid/", "https://test@unit.invalid/", "https://unit.invalid\\@else.invalid",
+            "javascript:void(0)", "file:///login", ORIGIN, "intent://test", "about:blank")) {
+            check(!sameService(cloud, other));
+        }
         for (String target : List.of("file:///test", "intent://test", "https://test@unit.invalid",
             "https://unit.invalid?config", "http://unit.invalid/#x", ORIGIN, ORIGIN + "./",
             "http://unit.invalid:65536", "https:///unit.invalid", "https://unit.invalid\\anything")) {

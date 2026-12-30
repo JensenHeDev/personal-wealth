@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       server_url:
-        description: "可选的服务地址，仅预填到连接表单"
+        description: "可选的 HTTPS 服务地址，留空时使用内置账本服务"
         required: false
         default: ""
   push:

@@ -43,4 +43,6 @@ stop();
 - 订阅按登录和服务隔离。桌面菜单沿用 `__pwMenuAction`，保存快照另需确认。通知点击仅打开录入表单。Android 返回键先处理顶层确认框和未保存内容，无弹窗则交还系统。退出或离开页面后旧监听无效。
 - 设置页的系统提醒与系统文件操作逐项按能力显示。先从当前账本准备全量 JSON，确认大小后再次点击另存。只在本次弹窗内存中保留副本，关闭或放弃即释放。选取备份会交由当前服务分块预检，显示差异后再由用户确认覆盖；过期预览须重新核对。取消、拒绝和超限均不会自动改走网页路径。
 
-运行 `node --no-warnings --test tests/native-ledger.test.mjs tests/native.test.mjs` 核对业务策略和原生适配。`npm --prefix desktop run test:ui` 在临时目录运行隐藏 Electron 窗口，覆盖预加载脚本、菜单和网页回退。当前 Android 只随包提供连接页，外部服务由系统浏览器打开，用户不能从该网页调用应用内提醒和文件操作。详见[集成验证记录](../RELEASE-3.0.0.md)。
+运行 `node --no-warnings --test tests/native-ledger.test.mjs tests/native.test.mjs tests/mobile.test.mjs` 核对业务策略和原生适配。`npm --prefix desktop run test:ui` 在临时目录运行隐藏 Electron 窗口，覆盖预加载脚本、菜单和网页回退。
+
+Android 3.0.1 启动时在独立的 WebView 打开内置 HTTPS 服务，登录和账本导航均留在 App 内。原生桥只在本地页面注册。云端页面不能使用应用内提醒、原生备份和文件接口。切换服务时，主页面加载成功后才保存新地址。长按应用图标选择「连接设置」可以更换服务，连接失败时也会显示重试入口。系统返回键优先回退账本页面，无历史记录时将应用切到后台。

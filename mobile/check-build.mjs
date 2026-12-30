@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const work = mkdtempSync(join(tmpdir(), "ledger-android-"));
-const javaFiles = ["MainActivity", "LedgerShell", "LedgerPolicy", "LedgerDocuments", "LedgerActions"].map((n) => n + ".java");
+const javaFiles = ["MainActivity", "LedgerShell", "LedgerWindow", "LedgerPolicy", "LedgerDocuments", "LedgerActions"].map((n) => n + ".java");
 const webFiles = ["index.html", "service.js", "android.js", "connect.js"];
 const missing = [];
 const env = isolatedChildEnv(work);
@@ -42,7 +42,7 @@ try {
   assert.deepEqual(config.server, { hostname: "ledger.localhost", androidScheme: "https", cleartext: false });
   assert.equal(config.android.webContentsDebuggingEnabled, false);
   assert.equal(config.android.allowMixedContent, false);
-  assert.equal(config.plugins.LedgerShell.defaultUrl, "");
+  assert.equal(config.plugins.LedgerShell.defaultUrl, "https://personal-wealth-liart.vercel.app");
   console.log("PASS 移动入口资源、脚本、隔离配置与临时目录");
 
   const home = process.env.JAVA_HOME;

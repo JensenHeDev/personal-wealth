@@ -33,10 +33,30 @@ final class LedgerPolicy {
         try {
             URI uri = URI.create(value);
             String host = uri.getHost();
-            return ("https".equals(uri.getScheme()) || "http".equals(uri.getScheme()))
+            return "https".equals(uri.getScheme())
                 && host != null && !"ledger.localhost".equalsIgnoreCase(host.replaceFirst("[.]+$", ""))
                 && uri.getRawUserInfo() == null && uri.getRawQuery() == null && uri.getRawFragment() == null
                 && uri.getPort() <= 65535;
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+    }
+
+    static String startup(String preset, String saved, boolean settings) {
+        if (settings) return null;
+        if (service(saved)) return saved;
+        return service(preset) ? preset : null;
+    }
+
+    // 登录、页面刷新和账本内的片段导航可保留查询参数，但不允许跳到另一个服务。
+    static boolean sameService(String base, String target) {
+        if (!service(base) || target == null || target.indexOf('\\') >= 0) return false;
+        try {
+            URI root = URI.create(base);
+            URI next = URI.create(target);
+            return "https".equals(next.getScheme()) && next.getRawUserInfo() == null
+                && root.getHost().equalsIgnoreCase(next.getHost())
+                && (root.getPort() < 0 ? 443 : root.getPort()) == (next.getPort() < 0 ? 443 : next.getPort());
         } catch (IllegalArgumentException e) {
             return false;
         }

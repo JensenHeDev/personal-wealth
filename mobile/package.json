@@ -1,6 +1,6 @@
 {
   "name": "personal-ledger-mobile",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "license": "MIT",
   "private": true,
   "description": "Personal Ledger 账本服务连接页（Android Capacitor 客户端）",

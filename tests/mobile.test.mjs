@@ -24,10 +24,11 @@ function config(value) {
   return JSON.parse(JSON.stringify(module.exports));
 }
 
-test("配置地址仅用于预填，绝不生成 server.url、明文许可或导航白名单", () => {
+test("正式包内置与桌面端相同的 HTTPS 账本，原生桥只绑定本地页面", () => {
+  const cloud = "https://personal-wealth-liart.vercel.app";
+  assert.ok(source("../desktop/main.mjs").includes('cloudUrl: "' + cloud + '"'));
   for (const [raw, expected] of [
-    [undefined, ""], [" https://UNIT.invalid:443/test/// ", "https://unit.invalid/test"],
-    ["http://127.0.0.1:1234/", "http://127.0.0.1:1234"],
+    [undefined, cloud], ["  ", cloud], [" https://UNIT.invalid:443/test/// ", "https://unit.invalid/test"],
   ]) {
     const value = config(raw);
     assert.deepEqual(value.server, { hostname: "ledger.localhost", androidScheme: "https", cleartext: false });
@@ -35,6 +36,7 @@ test("配置地址仅用于预填，绝不生成 server.url、明文许可或导
     assert.equal(value.android.allowMixedContent, false);
     assert.equal(value.android.webContentsDebuggingEnabled, false);
   }
+  assert.throws(() => config("http://unit.invalid"), /^Error: APP_SERVER_URL/);
   for (const raw of ["file:///sample", "javascript:void(0)", "intent://sample", "//unit.invalid",
     "https://unit.invalid:65536", "https://@unit.invalid", "https://sample@unit.invalid", "https://unit.invalid?x",
     "https://unit.invalid/#", "https://unit.invalid\\path", "https://u\nnit.invalid", "https:///unit.invalid",
@@ -118,12 +120,18 @@ test("无桥、非 Android、子框架、同名远端、地址变化与握手超
   assert.deepEqual(getCapabilities(), none);
 });
 
-test("Android 连接页只可手势打开外部地址，保存须成功，不携带账本能力", async (t) => {
+test("Android 连接设置可重试，使用独立账本视图且不授予原生桥能力", async (t) => {
   const p = await page(t, { href: origin + "/", form: true, saved: "file:///fixture", ready: "https://unit.invalid" });
   assert.equal(p.input.value, "https://unit.invalid");
   assert.deepEqual(getCapabilities(), none);
   assert.deepEqual(await invokeNative("showReminder"), unsupported);
   assert.deepEqual(p.messages, [{ id: 1, action: "init" }]);
+  p.send({ event: "connection-error", id: 0 });
+  assert.match(p.fields.err.textContent, /网络/);
+  p.input.value = "http://unit.invalid";
+  await p.submit();
+  assert.equal(p.messages.length, 1);
+  p.input.value = "https://unit.invalid";
   p.context.navigator.userActivation.isActive = false;
   await p.submit();
   assert.equal(p.messages.length, 1);
@@ -138,7 +146,7 @@ test("Android 连接页只可手势打开外部地址，保存须成功，不携
   submit = p.submit();
   p.reply({ ok: true });
   await submit;
-  assert.deepEqual(p.stored, ["https://unit.invalid/path"]);
+  assert.deepEqual(p.stored, [], "不能在账本实际加载之前覆盖原生层记录的服务");
   assert.deepEqual(p.redirects, []);
   p.send({ event: "open-settings", id: 0 });
   assert.equal(p.document.activeElement, p.input);
@@ -146,6 +154,19 @@ test("Android 连接页只可手势打开外部地址，保存须成功，不携
   assert.deepEqual(p.messages.at(-1), { action: "backResult", id: 6, handled: true });
   p.send({ event: "back", id: 7 });
   assert.equal(p.messages.at(-1).handled, false);
+});
+
+test("Android 冷启动与手动连接共用应用内视图，云端页面没有原生桥或外部浏览器入口", () => {
+  const shell = source("android-src/LedgerShell.java");
+  const view = source("android-src/LedgerWindow.java");
+  assert.match(shell, /if \(!bundled && address != null\) openLedger\(address\)/);
+  assert.match(shell, /openLedger\(message\.getString\("url"\)\)/);
+  assert.doesNotMatch(shell + view, /ACTION_VIEW|CATEGORY_BROWSABLE/);
+  assert.match(view, /new WebView\(getContext\(\)\)/);
+  assert.match(view, /ledger\.loadUrl\(address\)/);
+  assert.doesNotMatch(view, /addJavascriptInterface|addWebMessageListener|handler\.proceed\(/);
+  assert.match(view, /setAllowFileAccess\(false\)/);
+  assert.match(view, /setAllowContentAccess\(false\)/);
 });
 
 test("历史值与重设严格校验，缺插件或存储受限不允许在壳内导航", async (t) => {
