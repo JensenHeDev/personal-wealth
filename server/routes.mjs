@@ -1,3 +1,4 @@
+import zlib from "node:zlib";
 import { containsFullCardNumber, VALID_CREDIT_CATEGORIES, VALID_FUND_CATEGORIES } from "./account-fields.mjs";
 import { importBackup, currentBackup, MAX_PART_BODY } from "./restore.mjs";
 import { cleanRestoreUploads } from "./restore-schema.mjs";
@@ -59,13 +60,22 @@ function sendJson(res, status, data, extraHeaders = {}) {
     recentIdempotencyKeys.delete(res._idemKey);
   }
   const body = JSON.stringify(data);
-  res.writeHead(status, {
+  const headers = {
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store",
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
     ...extraHeaders,
-  });
+  };
+  if (res._acceptGzip && body.length >= 1024) {
+    const gz = zlib.gzipSync(body, { level: zlib.constants.Z_BEST_SPEED });
+    headers["Content-Encoding"] = "gzip";
+    headers["Vary"] = "Accept-Encoding";
+    res.writeHead(status, headers);
+    res.end(gz);
+    return;
+  }
+  res.writeHead(status, headers);
   res.end(body);
 }
 

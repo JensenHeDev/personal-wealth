@@ -42,17 +42,14 @@ const NUMERIC_COLS = new Set([
 
 export function normalizeRow(row) {
   if (!row || typeof row !== "object") return undefined;
-  const out = {};
-  for (const [k, v] of Object.entries(row)) {
-    if (v === null || v === undefined) {
-      out[k] = v;
-    } else if (NUMERIC_COLS.has(k) || k.endsWith("_cents")) {
-      out[k] = Number(v);
-    } else {
-      out[k] = v;
+  const target = Object.isFrozen(row) ? { ...row } : row;
+  for (const k in target) {
+    const v = target[k];
+    if (v !== null && v !== undefined && typeof v !== "number" && (NUMERIC_COLS.has(k) || k.endsWith("_cents"))) {
+      target[k] = Number(v);
     }
   }
-  return out;
+  return target;
 }
 
 export function convertQuestionMarksToPg(sql) {
@@ -328,7 +325,7 @@ const POSTGRES_DDL = [
 ];
 
 function createLocalSqliteAdapter(rawDb) {
-  rawDb.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
+  rawDb.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA temp_store = MEMORY; PRAGMA cache_size = -16000; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
   for (const ddl of SQLITE_DDL) {
     rawDb.exec(ddl);
   }
@@ -369,19 +366,32 @@ function createLocalSqliteAdapter(rawDb) {
       rawDb.exec(`ALTER TABLE fund_accounts ADD COLUMN ${colName} ${colDef};`);
     }
   }
+  const stmtCache = new Map();
+  const prepareStmt = (sql) => {
+    let stmt = stmtCache.get(sql);
+    if (!stmt) {
+      if (stmtCache.size >= 256) stmtCache.clear();
+      stmt = rawDb.prepare(sql);
+      stmtCache.set(sql, stmt);
+    }
+    return stmt;
+  };
   return {
     dialect: "sqlite",
     raw: rawDb,
     async get(sql, params = []) {
-      const row = rawDb.prepare(sql).get(...params);
+      const row = prepareStmt(sql).get(...params);
       return normalizeRow(row);
     },
     async all(sql, params = []) {
-      const rows = rawDb.prepare(sql).all(...params);
-      return rows.map((r) => normalizeRow(r));
+      const rows = prepareStmt(sql).all(...params);
+      for (let i = 0; i < rows.length; i++) {
+        rows[i] = normalizeRow(rows[i]);
+      }
+      return rows;
     },
     async run(sql, params = []) {
-      const res = rawDb.prepare(sql).run(...params);
+      const res = prepareStmt(sql).run(...params);
       return {
         changes: Number(res.changes ?? 0),
         lastInsertRowid: Number(res.lastInsertRowid ?? 0),
@@ -392,7 +402,7 @@ function createLocalSqliteAdapter(rawDb) {
       try {
         const changes = [];
         for (const stmt of statements) {
-          changes.push(Number(rawDb.prepare(stmt.sql).run(...(stmt.params || [])).changes));
+          changes.push(Number(prepareStmt(stmt.sql).run(...(stmt.params || [])).changes));
         }
         rawDb.exec("COMMIT");
         return changes;
@@ -402,6 +412,7 @@ function createLocalSqliteAdapter(rawDb) {
       }
     },
     close() {
+      stmtCache.clear();
       rawDb.close();
     },
   };
