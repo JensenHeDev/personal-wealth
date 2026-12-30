@@ -1,6 +1,7 @@
 import { isolatedChildEnv, listenForTests } from "./isolated-env.mjs";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
+import { EventEmitter } from "node:events";
 import test from "node:test";
 import { getDb, resetDbForTesting } from "../server/db.mjs";
 import { createAppServer } from "../server/index.mjs";
@@ -34,6 +35,37 @@ test("服务默认适配器实际使用内存 SQLite，未挂载文件库", asyn
   // 迁移可创建 SQLite 临时表。所有库都必须无文件路径，且不能附加其他库。
   assert.deepEqual(databases.filter(({ name }) => name !== "temp").map(({ name }) => name), ["main"]);
   for (const { file } of databases) assert.equal(file, "");
+});
+
+function simulatedServer(ports) {
+  const server = new EventEmitter();
+  server.closed = 0;
+  server.listen = (port, host) => {
+    assert.equal(port, 0);
+    assert.equal(host, "127.0.0.1");
+    const next = ports.shift();
+    server.address = () => ({ address: host, port: next });
+    queueMicrotask(() => next instanceof Error ? server.emit("error", next) : server.emit("listening"));
+  };
+  server.close = done => { server.closed++; done(); };
+  return server;
+}
+
+test("桌面启动跳过浏览器禁用的端口，使用第一个可用回环地址并清理监听器", async () => {
+  const server = simulatedServer([80, 5060, 6665, 6666, 6667, 6668, 6669, 10080, 12345]);
+  assert.equal(await listenForTests(server), 12345);
+  assert.equal(server.closed, 8);
+  assert.deepEqual(server.eventNames(), []);
+});
+
+test("连续分配禁用端口时有限重试，系统监听失败则直接报告", async () => {
+  const server = simulatedServer(Array(16).fill(6000));
+  await assert.rejects(listenForTests(server), /本地端口/);
+  assert.equal(server.closed, 16);
+  const denied = simulatedServer([new Error("EACCES")]);
+  await assert.rejects(listenForTests(denied), /EACCES/);
+  assert.equal(denied.closed, 0);
+  assert.deepEqual(denied.eventNames(), []);
 });
 
 async function listen(t, server) {

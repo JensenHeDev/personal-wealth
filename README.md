@@ -59,7 +59,7 @@ node --no-warnings scripts/isolated-preview.mjs
 - [智能记账](docs/parallel/13-entry.md)在本机识别中文单笔收支。输入「昨天午餐花了三十五块六」，核对日期、35.60 元和建议分类后再保存。多笔或金额含糊时请改写，也可清空原句手填。手选分类优先，只有主动选择记住时才保存纠错。原句和规则不随流水上传。
 - 本机草稿、分类规则和纠错偏好按服务及用户隔离，退出后保留在本机，不随账本备份或跨设备迁移。清理站点数据前先处理未入账项目。防窥和深浅主题只影响显示，不能保护已下载的文件。
 - **浏览器**　在 HTTPS 或回环地址打开服务，按设置页或浏览器菜单提示安装到主屏幕。断网后重新打开首页会显示离线说明。静态缓存不保存账本接口响应、导入文件或备份。
-- **Windows**　可用桌面应用的本地账本，也可连接已有服务。本地数据库保存在应用用户目录的 `data/wealth.db`，与网页服务默认库分开。仅可信本地页面可调用系统提醒和备份文件操作，连接远端服务时使用网页功能。
+- **Windows 3.0.2**　[下载 x64 安装版或便携版](https://github.com/JensenHeDev/personal-wealth/releases/tag/v3.0.2)。可用桌面应用的本地账本，也可连接已有服务。本地数据库保存在应用用户目录的 `data/wealth.db`，与网页服务默认库分开。仅可信本地页面可调用系统提醒和备份文件操作，连接远端服务时使用网页功能。
 - **Android 3.0.1**　首次打开直接进入[云端账本](https://personal-wealth-liart.vercel.app)登录页，登录有效时直接进入账本。长按应用图标选择「连接设置」可切换到自建 HTTPS 服务，连接失败也可以在此重试。系统浏览器的登录状态不会自动共享。详见[原生操作](docs/parallel/12-native.md)。
 
 ## 备份、换机与回退
@@ -109,7 +109,12 @@ git -c core.safecrlf=false diff --check
 npm --prefix desktop ci
 npm --prefix desktop run test:ui
 npm --prefix desktop run build:win
+node desktop/verify-release.mjs
 ```
+
+最后一步需要 Git 和 7-Zip（`7z`）。它会解开安装版和便携版，核对内置程序、页面和服务，再生成 `desktop/dist/SHA256SUMS.txt`。
+
+正式发布时同步更新桌面清单和锁文件，并添加 `docs/windows/版本号.md`。在 [Release Windows x64](https://github.com/JensenHeDev/personal-wealth/actions/workflows/release-windows.yml) 选择 main，输入桌面版本号（不带 v）。工作流会检查版本并在临时 Windows 环境验证安装和启动，核对草稿附件后自动发布。关闭终端不影响任务。网络中断先查看原任务，失败时重跑失败的作业。已发布的同一版本只核对下载，不覆盖附件。
 
 Android 需要 JDK 21、Android SDK 35 和 Build Tools。将 `JAVA_HOME` 和 `ANDROID_HOME` 指向相应目录。仅首次生成工程时运行 `add:android`，已有工程从 `sync` 开始同步原生源码、图标及版本。自建部署可在同步时用 `APP_SERVER_URL` 指定公开的 HTTPS 服务地址。该地址会写入 APK，不能包含凭据、查询参数或片段。
 

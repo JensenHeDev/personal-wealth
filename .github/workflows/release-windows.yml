@@ -1,0 +1,104 @@
+name: Release Windows x64
+run-name: Windows v${{ inputs.version }} from ${{ github.ref_name }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Desktop version in main, for example 3.0.2'
+        required: true
+        type: string
+
+concurrency:
+  group: windows-release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  VERSION: ${{ inputs.version }}
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate release inputs
+        run: |
+          $actual = (Get-Content -Raw desktop/package.json | ConvertFrom-Json).version
+          if ($env:VERSION -notmatch '^\d+\.\d+\.\d+$' -or $actual -ne $env:VERSION) { throw 'Wrong desktop version' }
+          Copy-Item -LiteralPath "docs/windows/$actual.md" -Destination release-notes.md
+      - run: npm ci
+      - run: npm --prefix desktop ci
+      - run: npm run check:ui
+      - run: npm test
+      - run: npm --prefix desktop run check:build
+      - run: npm --prefix desktop run test:ui
+      - run: npm --prefix desktop run build:win -- --publish never
+      - run: node desktop/verify-release.mjs
+      - run: ./desktop/smoke-release.ps1
+      - name: Stage verified files
+        run: |
+          New-Item -Type Directory -Path release
+          Copy-Item "desktop/dist/Personal-Ledger-*-$($env:VERSION).exe", "desktop/dist/SHA256SUMS.txt", "release-notes.md" release/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64
+          path: release/
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-x64
+      - name: Verify draft, publish and check public downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="v$VERSION"
+          files=("Personal-Ledger-Setup-$VERSION.exe" "Personal-Ledger-Portable-$VERSION.exe" SHA256SUMS.txt)
+          sha256sum --check --strict SHA256SUMS.txt
+          ref=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" |
+            jq -r --arg ref "refs/tags/$tag" '.[] | select(.ref == $ref) | .object.sha')
+          [[ -z "$ref" || "$ref" == "$GITHUB_SHA" ]] || { echo 'Tag points to another revision'; exit 1; }
+          if ! gh release view "$tag" --json isDraft,targetCommitish > state.json; then
+            gh release create "$tag" --draft --target "$GITHUB_SHA" --notes-file release-notes.md \
+              --title "Personal Ledger $VERSION · Windows x64"
+            gh release view "$tag" --json isDraft,targetCommitish > state.json
+          fi
+          if jq -e '.isDraft' state.json; then
+            jq -e --arg sha "$GITHUB_SHA" '.targetCommitish == $sha' state.json
+            gh release upload "$tag" "${files[@]}" --clobber
+            gh release download "$tag" --dir draft
+            (cd draft && sha256sum --check --strict ../SHA256SUMS.txt)
+            cmp SHA256SUMS.txt draft/SHA256SUMS.txt
+            gh release edit "$tag" --draft=false --latest
+          fi
+          test "$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq '.object.sha')" = "$GITHUB_SHA"
+          mkdir published
+          for name in "${files[@]}"; do
+            curl --fail --location --silent --show-error --retry 5 --retry-all-errors \
+              "https://github.com/$GH_REPO/releases/download/$tag/$name" -o "published/$name"
+          done
+          (cd published && sha256sum --check --strict SHA256SUMS.txt)
+          echo "https://github.com/$GH_REPO/releases/tag/$tag" >> "$GITHUB_STEP_SUMMARY"

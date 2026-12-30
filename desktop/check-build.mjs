@@ -32,7 +32,7 @@ required("node_modules/electron/dist/electron.exe");
 assert.equal(readFileSync(file("node_modules/electron/path.txt"), "utf8").trim(), "electron.exe");
 assert.equal(readFileSync(file("node_modules/electron/dist/version"), "utf8").trim(),
   lock.packages["node_modules/electron"].version, "Electron 运行时版本与锁文件不一致");
-const entries = ["main.mjs", "native.mjs", "backup.mjs", "preload.cjs", "connect.html"];
+const entries = ["main.mjs", "native.mjs", "loopback.mjs", "backup.mjs", "preload.cjs", "connect.html"];
 for (const name of entries) {
   assert.ok(build.files.includes(name), "打包清单缺失 " + name);
   required(name);

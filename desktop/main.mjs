@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { app, BrowserWindow, dialog, Menu, nativeTheme, Notification, shell } from "electron";
 import { attachConnection, attachLedger, webUrl } from "./native.mjs";
+import { listenOnLoopback } from "./loopback.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -83,15 +84,8 @@ async function ensureLocalServer(cfg) {
   await dbMod.getDb();
   const server = indexMod.createAppServer();
 
-  await new Promise((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => resolve());
-  });
-
-  const addr = server.address();
-  if (!addr || typeof addr !== "object" || addr.address !== "127.0.0.1") throw new Error("本地服务未就绪");
+  localPort = await listenOnLoopback(server);
   localServer = server;
-  localPort = addr.port;
 
   // 本地离线模式：每晚北京时间 23:50 自动兜底生成当日快照
   let lastAutoDate = "";
