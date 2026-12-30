@@ -1,0 +1,40 @@
+Personal Ledger · 版权与第三方许可
+上游项目 JensenHeDev/personal-wealth
+
+MIT License
+
+Copyright (c) 2026 JensenHeDev
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+随网页分发的第三方代码
+
+Vue 3.5.48 · MIT
+Copyright (c) 2018-present, Yuxi (Evan) You and Vue contributors
+js/components/ledger.js 包含 @vue/shared、@vue/reactivity、@vue/runtime-core 和
+@vue/runtime-dom 的运行时代码。完整许可见 js/components/vue-LICENSE.txt。
+
+SheetJS Community Edition 0.20.3 · Apache License 2.0
+Copyright (C) 2012-present   SheetJS LLC
+vendor/sheetjs/xlsx.mjs 与 vendor/sheetjs/dist/cpexcel.full.mjs 来自
+@e965/xlsx@0.20.3，保留原文件。来源和归档校验信息见 vendor/sheetjs/README.md。
+完整许可见 vendor/sheetjs/LICENSE。
+
+路径相对于本文件所在的网页资源目录。再分发时请保留本说明、上述许可和源码中的
+版权声明。独立打包的运行时与其他依赖仍适用各自的许可。

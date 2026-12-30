@@ -1,9 +1,9 @@
-import { apiFetch } from "../api.js";
+import { itemList, bindItems } from "./item-list.js";
 import { escapeHtml, formatMoney, pnlClass } from "../format.js";
 import { icons } from "../icons.js";
-import { openStockpileModal } from "../modals/records.js";
+import { openItemForm, purposes } from "../modals/items.js";
 import { appActions, state } from "../state.js";
-import { bindImeSafeSearch, bindPaginationEvents, bindSafeClick, confirmDialog, paginateList, renderPaginationHtml, showToast } from "../ui.js";
+import { bindImeSafeSearch, bindPaginationEvents, paginateList } from "../ui.js";
 
 export function renderStockpileTab(container) {
   const { stockpileItems, metrics } = state.dashboard;
@@ -12,8 +12,7 @@ export function renderStockpileTab(container) {
 
   const enrichedItems = stockpileItems
     .map((item) => {
-      const rowCost = Math.round(Number(item.quantity) * Number(item.cost_unit_price_cents));
-      const rowMarket = Math.round(Number(item.quantity) * Number(item.current_unit_price_cents));
+      const {rowCost,rowMarket} = item;
       const pnl = rowMarket - rowCost;
       const pct = rowCost > 0 ? Number(((pnl / rowCost) * 100).toFixed(1)) : 0;
       return { ...item, rowCost, rowMarket, pnl, pct };
@@ -24,11 +23,18 @@ export function renderStockpileTab(container) {
     100
   );
   const searchQuery = (state.stockpileSearch || "").trim().toLowerCase();
+  const { today, valuationChanges, itemEvents } = state.dashboard;
+  const horizon = new Date(Date.parse(today) + 7*86400000).toISOString().slice(0,10);
+  const sales = itemEvents.filter(e => e.kind === "sale" && !e.reversed_on);
+  const soldPnl = sales.reduce((n,e) => n + e.amount_cents - e.basis_cents,0);
+  const filter = state.stockFilter || "all";
+  const eligible = enrichedItems.filter(it => filter === "all" || (filter === "due" ?
+    it.quantity && it.expires_on && it.expires_on <= horizon : it.purpose === filter));
   const filteredStock = searchQuery
-    ? enrichedItems.filter((it) =>
-        `${it.name || ""} ${it.note || ""} ${it.unit || ""}`.toLowerCase().includes(searchQuery)
+    ? eligible.filter((it) =>
+        `${it.name || ""} ${it.note || ""} ${it.unit || ""} ${it.item_key} ${purposes[it.purpose]}`.toLowerCase().includes(searchQuery)
       )
-    : enrichedItems;
+    : eligible;
   const pageMeta = paginateList(filteredStock, state.stockpilePage, 10);
   state.stockpilePage = pageMeta.page;
 
@@ -50,18 +56,29 @@ export function renderStockpileTab(container) {
       </div>
     </div>
 
+    <div class="notice-banner item-banner">
+      <div>累计售出盈亏 <b class="num">${formatMoney(soldPnl,{masked,showSign:true})}</b> · ${sales.length} 笔
+        <p>按批次结转成本。切换估值口径只改变账面净资产。</p></div>
+      <button type="button" class="btn btn-primary btn-sm" id="btn-add-stockpile">${icons.plus} 新批次入库</button>
+    </div>
+    ${metrics.stockExpiring + metrics.stockExpired ? `<button class="plan-help item-alert" data-stock-due>
+      7 天内到期 ${metrics.stockExpiring} 批 · 已过期 ${metrics.stockExpired} 批 · 查看待处理库存</button>` : ""}
+    ${valuationChanges.length ? `<details class="card card-compact item-history"><summary>估值口径变动 · 最近一次
+      ${formatMoney(valuationChanges[0].delta_cents,{masked,showSign:true})}</summary>
+      ${valuationChanges.map(v => `<p>${escapeHtml(v.changed_at)} · 改按${v.mode==="cost" ? "成本" : "估值"}计入 · 净资产
+        ${formatMoney(v.delta_cents,{masked,showSign:true})}</p>`).join("")}</details>` : ""}
     <section class="grid-3">
       <div class="card card-compact" style="${
         !isMarket ? "border-color:var(--ink);" : ""
       }">
         <div class="text-muted" style="font-size:12px;display:flex;justify-content:space-between;">
           <span>按成本价合计</span>
-          ${!isMarket ? `<span class="pill pill-neutral" style="padding:1px 7px;font-size:11px;">当前生效</span>` : ""}
+          ${!isMarket ? `<span class="pill pill-neutral" style="padding:1px 7px;font-size:12px;">当前生效</span>` : ""}
         </div>
         <div class="metric-big num">${formatMoney(metrics.stockpileCostCents, {
           masked,
         })}</div>
-        <div class="text-subtle" style="font-size:11.5px;margin-top:4px;">Σ (数量 × 成本单价)</div>
+        <div class="text-subtle" style="font-size:12px;margin-top:4px;">Σ (数量 × 成本单价)</div>
       </div>
 
       <div class="card card-compact" style="${
@@ -69,12 +86,12 @@ export function renderStockpileTab(container) {
       }">
         <div class="text-muted" style="font-size:12px;display:flex;justify-content:space-between;">
           <span>按当前估值合计</span>
-          ${isMarket ? `<span class="pill pill-neutral" style="padding:1px 7px;font-size:11px;">当前生效</span>` : ""}
+          ${isMarket ? `<span class="pill pill-neutral" style="padding:1px 7px;font-size:12px;">当前生效</span>` : ""}
         </div>
         <div class="metric-big num">${formatMoney(metrics.stockpileMarketCents, {
           masked,
         })}</div>
-        <div class="text-subtle" style="font-size:11.5px;margin-top:4px;">Σ (数量 × 当前计价单价)</div>
+        <div class="text-subtle" style="font-size:12px;margin-top:4px;">Σ (数量 × 当前计价单价)</div>
       </div>
 
       <div class="card card-compact">
@@ -82,7 +99,7 @@ export function renderStockpileTab(container) {
         <div class="metric-big num ${pnlClass(metrics.stockpileUnrealizedPnlCents)}">
           ${formatMoney(metrics.stockpileUnrealizedPnlCents, { masked, showSign: true })}
         </div>
-        <div class="text-subtle" style="font-size:11.5px;margin-top:4px;">共 ${
+        <div class="text-subtle" style="font-size:12px;margin-top:4px;">共 ${
           stockpileItems.length
         } 项囤货条目</div>
       </div>
@@ -97,11 +114,11 @@ export function renderStockpileTab(container) {
             囤货成本 vs 当前估值对比
             ${
               enrichedItems.length > 6
-                ? `<span class="text-subtle" style="font-size:11.5px;font-weight:400;margin-left:6px;">展示估值 Top 6（共 ${enrichedItems.length} 项）</span>`
+                ? `<span class="text-subtle" style="font-size:12px;font-weight:400;margin-left:6px;">展示估值 Top 6（共 ${enrichedItems.length} 项）</span>`
                 : ""
             }
           </div>
-          <div style="display:flex;gap:14px;font-size:11.5px;color:var(--muted);">
+          <div style="display:flex;gap:14px;font-size:12px;color:var(--muted);">
             <span style="display:inline-flex;align-items:center;gap:5px;"><span class="donut-dot" style="background:var(--subtle);"></span>成本小计</span>
             <span style="display:inline-flex;align-items:center;gap:5px;"><span class="donut-dot" style="background:var(--gain);"></span>当前估值（盈利）</span>
           </div>
@@ -142,143 +159,30 @@ export function renderStockpileTab(container) {
     <section class="card card-fill">
       <div class="card-header">
         <div>
-          <h2 class="card-title">囤货清单</h2>
-          <p class="card-subtitle">当前表格高亮列采用「${
-            isMarket ? "当前估值" : "成本价"
-          }」口径计入净资产</p>
+          <h2 class="card-title">批次清单</h2>
+          <p class="card-subtitle">同名物品分批管理，按登记顺序从最后一笔撤销。</p>
         </div>
-        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-          <input type="search" id="stockpile-search-input" data-search-input class="input input-sm" style="width:180px;" value="${escapeHtml(
-            state.stockpileSearch || ""
-          )}" placeholder="搜索囤货物品/备注 (/)" />
-          <button type="button" class="btn btn-primary btn-sm" id="btn-add-stockpile">
-            ${icons.plus} 添加囤货物品
-          </button>
+        <div class="item-actions">
+          <input type="search" id="stockpile-search-input" aria-label="搜索批次" data-search-input class="input input-sm"
+            value="${escapeHtml(state.stockpileSearch || "")}" placeholder="物品、批次或备注" />
+          <select class="select" id="stock-filter" aria-label="筛选库存">
+            ${Object.entries({all:"全部批次",due:"临期和过期",...purposes}).map(([k,v]) =>
+              `<option value="${k}" ${filter === k ? "selected" : ""}>${v}</option>`).join("")}
+          </select>
         </div>
       </div>
-
-      ${
-        filteredStock.length === 0
-          ? `<div class="empty-box">${
-              searchQuery
-                ? `未找到包含「${escapeHtml(state.stockpileSearch)}」的囤货物品`
-                : "暂无囤货记录，点击右上角「添加囤货物品」录入你的库存与估值。"
-            }</div>`
-          : `<div class="table-wrap scroll-box desktop-table-only">
-              <table class="clean-table">
-                <thead>
-                  <tr>
-                    <th>物品</th>
-                    <th class="right">数量</th>
-                    <th class="right">成本单价</th>
-                    <th class="right">当前计价单价</th>
-                    <th class="right">成本小计</th>
-                    <th class="right">当前估值小计</th>
-                    <th class="right">浮盈亏 / 盈亏率</th>
-                    <th>备注</th>
-                    <th class="right">操作</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  ${filteredStock
-                    .map((item) => {
-                      const rowCost = item.rowCost;
-                      const rowMarket = item.rowMarket;
-                      const chipCls = item.pnl > 0 ? "up" : item.pnl < 0 ? "down" : "flat";
-                      return `
-                        <tr>
-                          <td style="font-weight:500;color:var(--ink);">${escapeHtml(
-                            item.name
-                          )}</td>
-                          <td class="right num">${escapeHtml(item.quantity)} ${escapeHtml(
-                        item.unit || "件"
-                      )}</td>
-                          <td class="right num">${formatMoney(item.cost_unit_price_cents, {
-                            masked,
-                          })}</td>
-                          <td class="right num">${formatMoney(item.current_unit_price_cents, {
-                            masked,
-                          })}</td>
-                          <td class="right num" style="${
-                            !isMarket ? "font-weight:600;color:var(--ink);" : ""
-                          }">${formatMoney(rowCost, { masked })}</td>
-                          <td class="right num" style="${
-                            isMarket ? "font-weight:600;color:var(--ink);" : ""
-                          }">${formatMoney(rowMarket, { masked })}</td>
-                          <td class="right num">
-                            <span class="${pnlClass(item.pnl)}" style="font-weight:600;">${formatMoney(
-                              item.pnl,
-                              { masked, showSign: true }
-                            )}</span>
-                            <span class="quote-pct-chip ${chipCls}" style="margin-left:4px;">${
-                              item.pct > 0 ? "+" : ""
-                            }${item.pct}%</span>
-                          </td>
-                          <td class="text-muted">${escapeHtml(item.note || "—")}</td>
-                          <td class="right" style="white-space:nowrap;">
-                            <button type="button" class="btn btn-ghost btn-sm" data-edit-stock="${
-                              item.id
-                            }" title="编辑">${icons.edit}</button>
-                            <button type="button" class="btn btn-danger-ghost btn-sm" data-del-stock="${
-                              item.id
-                            }" title="删除">${icons.trash}</button>
-                          </td>
-                        </tr>
-                      `;
-                    })
-                    .join("")}
-                </tbody>
-              </table>
-            </div>
-            <div class="mobile-card-list">
-              ${filteredStock
-                .map((item) => {
-                  const chipCls = item.pnl > 0 ? "up" : item.pnl < 0 ? "down" : "flat";
-                  return `
-                    <div class="mobile-record-card">
-                      <div class="mobile-record-top">
-                        <div class="mobile-record-title-wrap">
-                          <span class="mobile-record-title">${escapeHtml(item.name)}</span>
-                          <span class="text-subtle num" style="font-size:12px;">×${escapeHtml(
-                            item.quantity
-                          )}${escapeHtml(item.unit || "件")}</span>
-                          <span class="quote-pct-chip ${chipCls}">${item.pct > 0 ? "+" : ""}${item.pct}%</span>
-                        </div>
-                        <div class="num mobile-record-amt">${formatMoney(
-                          isMarket ? item.rowMarket : item.rowCost,
-                          { masked }
-                        )}</div>
-                      </div>
-                      <div class="mobile-record-meta num">
-                        <span>成本 ${formatMoney(item.rowCost, { masked })}</span>
-                        <span>现估 ${formatMoney(item.rowMarket, { masked })}</span>
-                        <span class="${pnlClass(item.pnl)}">浮盈 ${formatMoney(item.pnl, {
-                    masked,
-                    showSign: true,
-                  })}</span>
-                      </div>
-                      <div class="mobile-record-foot">
-                        <span class="text-subtle" style="font-size:11.5px;">${escapeHtml(
-                          item.note || "无备注"
-                        )}</span>
-                        <div class="mobile-record-actions">
-                          <button type="button" class="btn btn-ghost btn-sm" data-edit-stock="${item.id}" title="编辑">${icons.edit}</button>
-                          <button type="button" class="btn btn-danger-ghost btn-sm" data-del-stock="${item.id}" title="删除">${icons.trash}</button>
-                        </div>
-                      </div>
-                    </div>`;
-                })
-                .join("")}
-            </div>
-            ${
-              filteredStock.length > 6
-                ? `<div class="scroll-hint num"><span>共 ${filteredStock.length} 项囤货</span><span>框内上下滑动查看全部</span></div>`
-                : ""
-            }`
-      }
-    </section>
-  `;
-
+      ${itemList(pageMeta,false)}
+    </section>`;
+  bindItems(container,false);
+  function setFilter(key) {
+    state.stockFilter = key;
+    state.stockpilePage = 1;
+    if (key === "due") state.stockpileSearch = "";
+    renderStockpileTab(container);
+    container.querySelector("#stock-filter").focus();
+  }
+  container.querySelector("#stock-filter").onchange = e => setFilter(e.target.value);
+  container.querySelector("[data-stock-due]")?.addEventListener("click",() => setFilter("due"));
   container.querySelectorAll("[data-mode]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       const next = btn.getAttribute("data-mode");
@@ -304,39 +208,5 @@ export function renderStockpileTab(container) {
     renderStockpileTab(container);
   });
 
-  container.querySelector("#btn-add-stockpile").addEventListener("click", () => {
-    openStockpileModal();
-  });
-
-  container.querySelectorAll("[data-edit-stock]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const id = Number(btn.getAttribute("data-edit-stock"));
-      const item = stockpileItems.find((x) => x.id === id);
-      if (item) openStockpileModal(item);
-    });
-  });
-
-  container.querySelectorAll("[data-del-stock]").forEach((btn) => {
-    btn.addEventListener("click", async () => {
-      const id = btn.getAttribute("data-del-stock");
-      const ok = await confirmDialog({
-        title: "删除该囤货条目？",
-        message: "删除后该物品的成本与估值将从囤货合计与净资产中移除。",
-        confirmText: "确认删除",
-      });
-      if (!ok) return;
-      const prevStock = state.dashboard.stockpileItems;
-      state.dashboard.stockpileItems = prevStock.filter((x) => String(x.id) !== String(id));
-      renderStockpileTab(container);
-      showToast("囤货条目已删除");
-      try {
-        await apiFetch(`/api/stockpile-items?id=${id}`, { method: "DELETE" });
-        await appActions.refreshDashboard();
-      } catch (err) {
-        state.dashboard.stockpileItems = prevStock;
-        renderStockpileTab(container);
-        showToast(err.message, true);
-      }
-    });
-  });
+  container.querySelector("#btn-add-stockpile").onclick = () => openItemForm(false,null,"new");
 }

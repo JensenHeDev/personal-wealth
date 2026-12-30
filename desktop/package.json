@@ -1,13 +1,16 @@
 {
   "name": "personal-ledger-desktop",
   "productName": "Personal Ledger",
-  "version": "2.0.0",
+  "version": "3.0.0",
+  "license": "MIT",
   "private": true,
   "type": "module",
-  "description": "Personal Ledger 个人资产管理仪表盘（Windows 桌面版 · 本地离线 / 云端同步双模式）",
+  "description": "Personal Ledger 个人账本与资产管理（Windows 桌面版，可选择本地账本或远端服务）",
   "main": "main.mjs",
   "scripts": {
     "start": "electron .",
+    "test:ui": "node run-ui-test.mjs",
+    "check:build": "node check-build.mjs",
     "build:win": "electron-builder --win",
     "build:win-dir": "electron-builder --win --dir"
   },
@@ -24,6 +27,8 @@
     },
     "files": [
       "main.mjs",
+      "native.mjs",
+      "backup.mjs",
       "preload.cjs",
       "connect.html",
       "assets/**/*"

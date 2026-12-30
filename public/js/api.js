@@ -1,4 +1,12 @@
+export const newBusinessId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)),
+  n => n.toString(16).padStart(2, "0")).join("");
+
 let activeModalRequestKey = "";
+let ledgerOwner;
+
+export function setLedgerOwner(id) {
+  ledgerOwner = id;
+}
 
 export function resetModalRequestKey() {
   activeModalRequestKey = `${Date.now().toString(36)}-${Math.random()
@@ -15,6 +23,7 @@ export async function apiFetch(url, options = {}) {
   const headers = {
     ...(options.headers || {}),
   };
+  if (ledgerOwner && !url.startsWith("/api/auth/")) headers["X-Ledger-Owner"] = String(ledgerOwner);
   if (["POST", "PUT", "PATCH", "DELETE"].includes(method)) {
     headers["X-Requested-With"] = "PersonalWealth";
   }

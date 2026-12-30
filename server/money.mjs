@@ -37,6 +37,12 @@ export function yuanToCents(input, allowNegative = false) {
   return isNeg ? -cents : cents;
 }
 
+export function validDate(value) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(value);
+  return Number.isFinite(+date) && date.toISOString().slice(0, 10) === value;
+}
+
 export function centsToYuanString(cents) {
   const isNeg = cents < 0;
   const abs = Math.abs(Math.round(cents));

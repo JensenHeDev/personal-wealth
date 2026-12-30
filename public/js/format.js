@@ -56,6 +56,22 @@ export function pillClassForDelta(cents) {
   return "pill-neutral";
 }
 
+export function deltaArrow(cents) {
+  const n = Number(cents || 0);
+  if (n > 0) return "▲ ";
+  if (n < 0) return "▼ ";
+  return "";
+}
+
+export function assetShares(fundsCents, stockpileCents) {
+  const funds = Math.max(0, fundsCents);
+  const stockpile = Math.max(0, stockpileCents);
+  const total = funds + stockpile;
+  if (!total) return { fundsPct: 0, stockpilePct: 0 };
+  const fundsPct = Math.round((funds / total) * 100);
+  return { fundsPct, stockpilePct: 100 - fundsPct };
+}
+
 export const FUND_CATEGORY_LABELS = {
   stock: "股票账户",
   fund: "基金账户",

@@ -1,5 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
+import { migrate } from "./migrations.mjs";
+import { libsqlRestore, postgresRestore } from "./restore-batch.mjs";
 
 /**
  * 多引擎异步数据库适配层：
@@ -13,13 +15,26 @@ let dbPromise = null;
 const NUMERIC_COLS = new Set([
   "id",
   "user_id",
+  "credit_id",
+  "fund_id",
+  "to_fund_id",
+  "changed",
+  "row_count",
+  "line_no",
+  "active",
   "cnt",
   "attempts",
   "window_start",
+  "revision",
+  "due_day",
+  "statement_day",
+  "remind_days",
+  "customized",
+  "deleted",
   "sort_order",
-  "quantity",
+  "quantity", "opening_units", "stock_revision", "home_revision",
   "is_large",
-  "shares",
+  "shares", "shares_micros", "seq_no", "units", "price", "cash_id",
   "quote_nav_micros",
   "quote_change_pct",
   "auto_sync",
@@ -54,6 +69,11 @@ const SQLITE_DDL = [
     monthly_budget_cents INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL
   )`,
+  `CREATE TABLE IF NOT EXISTS restore_points (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    backup_gzip TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  )`,
   `CREATE TABLE IF NOT EXISTS sessions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -77,6 +97,7 @@ const SQLITE_DDL = [
     credit_limit_cents INTEGER NOT NULL DEFAULT 0,
     remaining_limit_cents INTEGER NOT NULL DEFAULT 0,
     current_debt_cents INTEGER NOT NULL DEFAULT 0,
+    revision INTEGER NOT NULL DEFAULT 0,
     sort_order INTEGER NOT NULL DEFAULT 0,
     updated_at TEXT NOT NULL
   )`,
@@ -95,6 +116,7 @@ const SQLITE_DDL = [
     quote_source TEXT NOT NULL DEFAULT '',
     quote_updated_at TEXT NOT NULL DEFAULT '',
     auto_sync INTEGER NOT NULL DEFAULT 0,
+    revision INTEGER NOT NULL DEFAULT 0,
     sort_order INTEGER NOT NULL DEFAULT 0,
     updated_at TEXT NOT NULL
   )`,
@@ -174,6 +196,11 @@ const POSTGRES_DDL = [
   `UPDATE users SET monthly_budget_cents = 0 WHERE monthly_budget_cents IS NULL`,
   `ALTER TABLE users ALTER COLUMN monthly_budget_cents SET DEFAULT 0`,
   `ALTER TABLE users ALTER COLUMN monthly_budget_cents SET NOT NULL`,
+  `CREATE TABLE IF NOT EXISTS restore_points (
+    user_id BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    backup_gzip TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  )`,
   `CREATE TABLE IF NOT EXISTS sessions (
     id BIGSERIAL PRIMARY KEY,
     user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -197,6 +224,7 @@ const POSTGRES_DDL = [
     credit_limit_cents BIGINT NOT NULL DEFAULT 0,
     remaining_limit_cents BIGINT NOT NULL DEFAULT 0,
     current_debt_cents BIGINT NOT NULL DEFAULT 0,
+    revision INTEGER NOT NULL DEFAULT 0,
     sort_order INTEGER NOT NULL DEFAULT 0,
     updated_at TEXT NOT NULL
   )`,
@@ -204,6 +232,7 @@ const POSTGRES_DDL = [
   `UPDATE credit_accounts SET remaining_limit_cents = CASE WHEN category = 'credit_card' THEN GREATEST(0, credit_limit_cents - current_debt_cents) ELSE 0 END WHERE remaining_limit_cents IS NULL`,
   `ALTER TABLE credit_accounts ALTER COLUMN remaining_limit_cents SET DEFAULT 0`,
   `ALTER TABLE credit_accounts ALTER COLUMN remaining_limit_cents SET NOT NULL`,
+  `ALTER TABLE credit_accounts ADD COLUMN IF NOT EXISTS revision INTEGER NOT NULL DEFAULT 0`,
   `CREATE INDEX IF NOT EXISTS idx_credit_accounts_user ON credit_accounts(user_id)`,
   `CREATE TABLE IF NOT EXISTS fund_accounts (
     id BIGSERIAL PRIMARY KEY,
@@ -219,6 +248,7 @@ const POSTGRES_DDL = [
     quote_source TEXT NOT NULL DEFAULT '',
     quote_updated_at TEXT NOT NULL DEFAULT '',
     auto_sync INTEGER NOT NULL DEFAULT 0,
+    revision INTEGER NOT NULL DEFAULT 0,
     sort_order INTEGER NOT NULL DEFAULT 0,
     updated_at TEXT NOT NULL
   )`,
@@ -229,6 +259,7 @@ const POSTGRES_DDL = [
   `ALTER TABLE fund_accounts ADD COLUMN IF NOT EXISTS quote_source TEXT NOT NULL DEFAULT ''`,
   `ALTER TABLE fund_accounts ADD COLUMN IF NOT EXISTS quote_updated_at TEXT NOT NULL DEFAULT ''`,
   `ALTER TABLE fund_accounts ADD COLUMN IF NOT EXISTS auto_sync INTEGER NOT NULL DEFAULT 0`,
+  `ALTER TABLE fund_accounts ADD COLUMN IF NOT EXISTS revision INTEGER NOT NULL DEFAULT 0`,
   `CREATE INDEX IF NOT EXISTS idx_fund_accounts_user ON fund_accounts(user_id)`,
   `CREATE TABLE IF NOT EXISTS wool_records (
     id BIGSERIAL PRIMARY KEY,
@@ -302,6 +333,9 @@ function createLocalSqliteAdapter(rawDb) {
     rawDb.exec(ddl);
   }
   const cols = rawDb.prepare("PRAGMA table_info(credit_accounts)").all();
+  if (!cols.some(c => c.name === "revision")) {
+    rawDb.exec("ALTER TABLE credit_accounts ADD COLUMN revision INTEGER NOT NULL DEFAULT 0");
+  }
   if (!cols.some((c) => c.name === "remaining_limit_cents")) {
     rawDb.exec("ALTER TABLE credit_accounts ADD COLUMN remaining_limit_cents INTEGER;");
     rawDb.exec(
@@ -321,6 +355,7 @@ function createLocalSqliteAdapter(rawDb) {
   const fundCols = rawDb.prepare("PRAGMA table_info(fund_accounts)").all();
   const fundColNames = new Set(fundCols.map((c) => c.name));
   const fundColDefs = [
+    ["revision", "INTEGER NOT NULL DEFAULT 0"],
     ["ticker", "TEXT NOT NULL DEFAULT ''"],
     ["shares", "REAL NOT NULL DEFAULT 0"],
     ["quote_nav_micros", "INTEGER NOT NULL DEFAULT 0"],
@@ -355,10 +390,12 @@ function createLocalSqliteAdapter(rawDb) {
     async batch(statements) {
       rawDb.exec("BEGIN");
       try {
+        const changes = [];
         for (const stmt of statements) {
-          rawDb.prepare(stmt.sql).run(...(stmt.params || []));
+          changes.push(Number(rawDb.prepare(stmt.sql).run(...(stmt.params || [])).changes));
         }
         rawDb.exec("COMMIT");
+        return changes;
       } catch (err) {
         rawDb.exec("ROLLBACK");
         throw err;
@@ -372,7 +409,10 @@ function createLocalSqliteAdapter(rawDb) {
 
 async function createTursoAdapter(url, authToken) {
   const { createClient } = await import("@libsql/client/web");
-  const client = createClient({ url, authToken });
+  return initializeLibsql(createClient({ url, authToken }));
+}
+
+export async function initializeLibsql(client) {
   await client.batch(
     ["PRAGMA foreign_keys = ON", ...SQLITE_DDL].map((sql) => ({ sql, args: [] })),
     "write"
@@ -384,6 +424,9 @@ async function createTursoAdapter(url, authToken) {
     client.execute("PRAGMA table_info(fund_accounts)"),
   ]);
   const migs = [];
+  if (!info.rows.some(c => c.name === "revision")) {
+    migs.push({ sql: "ALTER TABLE credit_accounts ADD COLUMN revision INTEGER NOT NULL DEFAULT 0", args: [] });
+  }
   if (!info.rows.some((r) => r.name === "remaining_limit_cents")) {
     migs.push(
       { sql: "ALTER TABLE credit_accounts ADD COLUMN remaining_limit_cents INTEGER", args: [] },
@@ -407,6 +450,7 @@ async function createTursoAdapter(url, authToken) {
   }
   const tursoFundCols = new Set(fundInfo.rows.map((r) => r.name));
   const tursoFundDefs = [
+    ["revision", "INTEGER NOT NULL DEFAULT 0"],
     ["ticker", "TEXT NOT NULL DEFAULT ''"],
     ["shares", "REAL NOT NULL DEFAULT 0"],
     ["quote_nav_micros", "INTEGER NOT NULL DEFAULT 0"],
@@ -428,6 +472,7 @@ async function createTursoAdapter(url, authToken) {
   }
   return {
     dialect: "turso",
+    restoreBatch: statements => libsqlRestore(client, statements),
     async get(sql, params = []) {
       const res = await client.execute({ sql, args: params });
       return normalizeRow(res.rows[0]);
@@ -444,10 +489,11 @@ async function createTursoAdapter(url, authToken) {
       };
     },
     async batch(statements) {
-      await client.batch(
+      const results = await client.batch(
         statements.map((s) => ({ sql: s.sql, args: s.params || [] })),
         "write"
       );
+      return results.map(r => Number(r.rowsAffected));
     },
     close() {
       client.close();
@@ -456,12 +502,25 @@ async function createTursoAdapter(url, authToken) {
 }
 
 async function createNeonPostgresAdapter(connectionString) {
-  const { neon } = await import("@neondatabase/serverless");
-  const sqlClient = neon(connectionString);
+  const { neon, Client } = await import("@neondatabase/serverless");
+  return initializePostgres(neon(connectionString), () => new Client({ connectionString }));
+}
+
+export async function initializePostgres(sqlClient, connect) {
   await sqlClient.transaction((txn) => POSTGRES_DDL.map((ddl) => txn.query(ddl)));
 
   return {
     dialect: "postgres",
+    async restoreBatch(statements) {
+      let bytes = 0;
+      for (const stmt of statements) {
+        bytes += Buffer.byteLength(JSON.stringify(stmt));
+        if (bytes > 4 * 1024 * 1024 && connect) {
+          return postgresRestore(connect(), statements, convertQuestionMarksToPg);
+        }
+      }
+      return this.batch(statements);
+    },
     async get(sql, params = []) {
       const pgSql = convertQuestionMarksToPg(sql);
       const rows = await sqlClient.query(pgSql, params);
@@ -480,16 +539,22 @@ async function createNeonPostgresAdapter(connectionString) {
       };
     },
     async batch(statements) {
-      if (statements.length === 0) return;
-      await sqlClient.transaction((txn) =>
-        statements.map((s) => txn.query(convertQuestionMarksToPg(s.sql), s.params || []))
+      if (statements.length === 0) return [];
+      const results = await sqlClient.transaction((txn) =>
+        statements.map((s) => txn.query(convertQuestionMarksToPg(s.sql), s.params || [])),
+        { fullResults: true }
       );
+      return results.map(r => Number(r.rowCount));
     },
     close() {},
   };
 }
 
 async function initDbAdapter() {
+  if (process.env.NODE_TEST_CONTEXT || process.env.LEDGER_ISOLATED === "1") {
+    const { DatabaseSync } = await import("node:sqlite");
+    return createLocalSqliteAdapter(new DatabaseSync(":memory:"));
+  }
   const pgUrl = process.env.DATABASE_URL || process.env.POSTGRES_URL || "";
   if (pgUrl.startsWith("postgres://") || pgUrl.startsWith("postgresql://")) {
     return createNeonPostgresAdapter(pgUrl);
@@ -523,7 +588,7 @@ async function initDbAdapter() {
 
 export function getDb() {
   if (!dbPromise) {
-    dbPromise = initDbAdapter().catch((err) => {
+    dbPromise = initDbAdapter().then(migrate).catch((err) => {
       dbPromise = null;
       throw err;
     });
@@ -533,6 +598,6 @@ export function getDb() {
 
 export function resetDbForTesting(customRawSqliteDb) {
   dbPromise = customRawSqliteDb
-    ? Promise.resolve(createLocalSqliteAdapter(customRawSqliteDb))
+    ? migrate(createLocalSqliteAdapter(customRawSqliteDb))
     : null;
 }

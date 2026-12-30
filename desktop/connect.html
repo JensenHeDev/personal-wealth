@@ -6,202 +6,235 @@
     <title>连接模式设置 · Personal Ledger</title>
     <style>
       :root {
-        --bg: #0b1320;
-        --card: #111c2e;
-        --border: rgba(148, 163, 184, 0.2);
-        --text: #f1f5f9;
-        --muted: #94a3b8;
-        --accent: #10b981;
-        --accent-hover: #059669;
-        --danger: #f87171;
+        color-scheme: light;
+        --bg: #f5f6f8;
+        --surface: #fff;
+        --surface-subtle: #eef1f6;
+        --ink: #111827;
+        --muted: #4b5565;
+        --border: #dce2ec;
+        --control-border: #818b9b;
+        --accent: #1d4ed8;
+        --primary-bg: #1d4ed8;
+        --primary-hover: #1e40af;
+        --loss-ink: #b91c1c;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          color-scheme: dark;
+          --bg: #0b0f17;
+          --surface: #141a24;
+          --surface-subtle: #1c2433;
+          --ink: #f2f5f9;
+          --muted: #a3b1c6;
+          --border: #303d52;
+          --control-border: #718099;
+          --accent: #60a5fa;
+          --primary-bg: #2563eb;
+          --primary-hover: #1d4ed8;
+          --loss-ink: #f87171;
+        }
+      }
+      @media (prefers-contrast: more) {
+        :root { --muted: var(--ink); --border: var(--ink); --control-border: var(--ink); }
       }
       * { box-sizing: border-box; }
       body {
         margin: 0;
-        padding: 20px;
-        font-family: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
         background: var(--bg);
-        color: var(--text);
-        user-select: none;
+        color: var(--ink);
+        font: 1rem/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display",
+          "PingFang SC", "Hiragino Sans GB", "Segoe UI", "Microsoft YaHei", sans-serif;
+        overflow-wrap: anywhere;
+        padding: 16px;
+        min-height: 100vh;
+        display: flex;
       }
       .card {
-        background: var(--card);
+        width: 100%;
+        min-width: 0;
+        margin: auto;
+        background: var(--surface);
         border: 1px solid var(--border);
         border-radius: 14px;
         padding: 20px;
       }
-      h2 {
-        margin: 0 0 6px;
-        font-size: 17px;
-        font-weight: 600;
-      }
-      p.desc {
-        margin: 0 0 18px;
-        font-size: 13px;
+      h1 { margin: 0; font-size: 1.25rem; }
+      .desc {
+        margin: 4px 0 16px;
+        font-size: 0.875rem;
         color: var(--muted);
-        line-height: 1.5;
       }
       .modes {
         display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: 10px;
-        margin-bottom: 16px;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+        gap: 12px;
+        min-width: 0;
+        padding: 0;
+        border: 0;
+        margin: 0 0 16px;
       }
-      .mode-btn {
-        appearance: none;
-        background: rgba(15, 23, 42, 0.7);
-        border: 1.5px solid var(--border);
-        border-radius: 10px;
+      .mode {
+        display: grid;
+        grid-template-columns: auto 1fr;
+        gap: 2px 8px;
         padding: 12px;
-        text-align: left;
-        color: var(--text);
+        border: 1px solid var(--control-border);
+        border-radius: 10px;
+        font-size: 0.9375rem;
         cursor: pointer;
-        transition: border-color 0.15s, background 0.15s;
       }
-      .mode-btn.active {
+      .mode:hover { border-color: var(--accent); }
+      .mode:has(:checked) {
         border-color: var(--accent);
-        background: rgba(16, 185, 129, 0.12);
+        box-shadow: inset 0 0 0 1px var(--accent);
+        background: var(--surface-subtle);
       }
-      .mode-btn strong {
-        display: block;
-        font-size: 14px;
-        margin-bottom: 4px;
+      .mode input {
+        width: 1rem;
+        height: 1rem;
+        margin: 0;
+        align-self: center;
+        accent-color: var(--accent);
+        cursor: inherit;
       }
-      .mode-btn span {
-        font-size: 12px;
+      .mode span {
+        grid-column: 2;
+        font-size: 0.8125rem;
         color: var(--muted);
       }
-      label {
-        display: block;
-        font-size: 13px;
-        color: var(--muted);
-        margin-bottom: 6px;
-      }
-      input[type="url"] {
-        width: 100%;
-        padding: 10px 12px;
+      .url-label { display: block; font-size: 0.875rem; margin-bottom: 6px; }
+      input, button { font: inherit; }
+      input[type="url"], button {
+        min-height: 44px;
+        border: 1px solid var(--control-border);
         border-radius: 9px;
-        border: 1px solid var(--border);
-        background: #09101c;
-        color: var(--text);
-        font-size: 13.5px;
-        outline: none;
+        background: var(--surface);
+        color: var(--ink);
+        font-size: 0.875rem;
       }
-      input[type="url"]:focus {
-        border-color: var(--accent);
+      input[type="url"] { width: 100%; padding: 8px 12px; }
+      input::placeholder { color: var(--muted); }
+      input:disabled, button:disabled {
+        background: var(--surface-subtle);
+        color: var(--muted);
+        cursor: default;
       }
-      .url-wrap {
-        margin-bottom: 14px;
-      }
+      input[aria-invalid="true"] { border-color: var(--loss-ink); }
       .error {
-        min-height: 18px;
-        font-size: 12px;
-        color: var(--danger);
-        margin-bottom: 10px;
+        min-height: 1.25rem;
+        margin: 6px 0 12px;
+        color: var(--loss-ink);
+        font-size: 0.8125rem;
       }
-      .actions {
-        display: flex;
-        justify-content: flex-end;
-        gap: 10px;
-      }
-      button.btn {
-        padding: 9px 16px;
-        border-radius: 9px;
-        font-size: 13px;
-        font-weight: 500;
-        cursor: pointer;
-        border: 1px solid var(--border);
-        background: transparent;
-        color: var(--text);
-      }
-      button.btn.primary {
-        background: var(--accent);
-        border-color: var(--accent);
-        color: #052e16;
-        font-weight: 600;
-      }
-      button.btn.primary:hover {
-        background: var(--accent-hover);
+      .actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 12px; }
+      button { padding: 8px 18px; font-weight: 600; cursor: pointer; }
+      button:hover { background: var(--surface-subtle); }
+      .primary:enabled {
+        background: var(--primary-bg);
+        border-color: var(--primary-bg);
         color: #fff;
+      }
+      .primary:enabled:is(:hover, :active) { background: var(--primary-hover); }
+      .mode:has(:focus-visible), input[type="url"]:focus, button:focus-visible {
+        outline: 3px solid var(--accent);
+        outline-offset: 3px;
       }
     </style>
   </head>
   <body>
-    <div class="card">
-      <h2>连接模式设置</h2>
-      <p class="desc">支持纯本地离线记账，或连接你的 Vercel 云端地址实现手机与电脑实时同步。</p>
-
-      <div class="modes">
-        <button type="button" class="mode-btn" id="btn-local" data-mode="local">
-          <strong>本地离线模式</strong>
-          <span>内置本机 SQLite，开箱即用</span>
-        </button>
-        <button type="button" class="mode-btn" id="btn-cloud" data-mode="cloud">
-          <strong>云端同步模式</strong>
-          <span>连接 Vercel，与手机实时互通</span>
-        </button>
-      </div>
-
-      <div class="url-wrap" id="url-wrap">
-        <label for="cloud-url">云端服务网址（例如 https://your-app.vercel.app）</label>
-        <input id="cloud-url" type="url" placeholder="https://personal-wealth.vercel.app" />
-      </div>
-
-      <div class="error" id="err-msg"></div>
-
-      <div class="actions">
-        <button type="button" class="btn" id="btn-cancel">取消</button>
-        <button type="button" class="btn primary" id="btn-save">保存并应用</button>
-      </div>
-    </div>
+    <main class="card">
+      <h1>连接模式设置</h1>
+      <p class="desc">本地和云端账本相互独立，切换模式不会迁移数据。</p>
+      <form novalidate>
+        <fieldset class="modes" aria-label="连接模式" disabled>
+          <label class="mode">
+            <input type="radio" name="mode" value="local" id="btn-local" checked />
+            <strong>本地离线模式</strong>
+            <span>账本保存在这台电脑上</span>
+          </label>
+          <label class="mode">
+            <input type="radio" name="mode" value="cloud" id="btn-cloud" />
+            <strong>云端同步模式</strong>
+            <span>手机与电脑共用云端账本</span>
+          </label>
+        </fieldset>
+        <label class="url-label" for="cloud-url">云端服务网址</label>
+        <input id="cloud-url" type="url" placeholder="https://your-app.vercel.app" aria-describedby="err-msg" disabled />
+        <div class="error" id="err-msg" role="alert"></div>
+        <div class="actions">
+          <button type="button" id="btn-cancel">取消</button>
+          <button type="submit" class="primary" id="btn-save" disabled>保存并应用</button>
+        </div>
+      </form>
+    </main>
 
     <script>
-      let currentMode = "local";
-      const btnLocal = document.getElementById("btn-local");
-      const btnCloud = document.getElementById("btn-cloud");
-      const urlWrap = document.getElementById("url-wrap");
+      const form = document.querySelector("form");
+      const modes = document.querySelector(".modes");
+      const cloud = document.getElementById("btn-cloud");
       const urlInput = document.getElementById("cloud-url");
       const errMsg = document.getElementById("err-msg");
+      const save = document.getElementById("btn-save");
+      const cancel = document.getElementById("btn-cancel");
 
-      function setMode(mode) {
-        currentMode = mode === "cloud" ? "cloud" : "local";
-        btnLocal.classList.toggle("active", currentMode === "local");
-        btnCloud.classList.toggle("active", currentMode === "cloud");
-        urlWrap.style.opacity = currentMode === "cloud" ? "1" : "0.55";
+      function clearError() {
         errMsg.textContent = "";
+        urlInput.removeAttribute("aria-invalid");
       }
 
-      btnLocal.addEventListener("click", () => setMode("local"));
-      btnCloud.addEventListener("click", () => {
-        setMode("cloud");
-        urlInput.focus();
-      });
-      document.getElementById("btn-cancel").addEventListener("click", () => {
-        window.desktopBridge.closeWindow();
+      function updateMode() {
+        urlInput.disabled = !cloud.checked;
+        clearError();
+      }
+
+      modes.addEventListener("change", updateMode);
+      urlInput.addEventListener("input", clearError);
+      cancel.addEventListener("click", () => window.desktopBridge.closeWindow());
+      document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape" && !event.isComposing) cancel.click();
       });
 
-      document.getElementById("btn-save").addEventListener("click", async () => {
-        errMsg.textContent = "";
-        const rawUrl = urlInput.value.trim().replace(/\/+$/, "");
-        if (currentMode === "cloud") {
-          if (!/^https?:\/\/.+/i.test(rawUrl)) {
-            errMsg.textContent = "请输入以 https:// 或 http:// 开头的有效网址";
-            return;
-          }
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        if (save.disabled) return;
+        clearError();
+        const cloudUrl = urlInput.value.trim().replace(/\/+$/, "");
+        if (cloud.checked && !/^https?:\/\/.+/i.test(cloudUrl)) {
+          errMsg.textContent = "请输入以 https:// 或 http:// 开头的有效网址";
+          urlInput.setAttribute("aria-invalid", "true");
+          urlInput.focus();
+          return;
         }
-        const res = await window.desktopBridge.saveConfig({
-          mode: currentMode,
-          cloudUrl: rawUrl,
-        });
-        if (!res || !res.ok) {
-          errMsg.textContent = (res && res.error) || "保存失败";
+        const restoreFocus = document.activeElement === save;
+        save.disabled = true;
+        try {
+          const result = await window.desktopBridge.saveConfig({
+            mode: cloud.checked ? "cloud" : "local",
+            cloudUrl,
+          });
+          if (!result?.ok) errMsg.textContent = result?.error || "保存失败，请重试";
+        } catch {
+          errMsg.textContent = "保存失败，请重试";
+        } finally {
+          save.disabled = false;
+          if (restoreFocus && document.activeElement === document.body) save.focus();
         }
       });
 
       (async () => {
-        const cfg = await window.desktopBridge.getConfig();
-        urlInput.value = cfg.cloudUrl || "";
-        setMode(cfg.mode || "local");
+        try {
+          const cfg = await window.desktopBridge.getConfig();
+          urlInput.value = cfg.cloudUrl || "";
+          const selected = cfg.mode === "cloud" ? cloud : document.getElementById("btn-local");
+          selected.checked = true;
+          modes.disabled = save.disabled = false;
+          updateMode();
+          selected.focus();
+        } catch {
+          errMsg.textContent = "无法读取连接设置，请关闭后重试";
+          cancel.focus();
+        }
       })();
     </script>
   </body>

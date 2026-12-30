@@ -1,0 +1,35 @@
+{
+  "project": "personal-wealth",
+  "model": "gpt-6.3-astra",
+  "effort": "xhigh",
+  "warningRounds": 50,
+  "warningTokens": 150000,
+  "maxAttemptsPerStage": 3,
+  "checks": [
+    "npm test",
+    "npm --prefix desktop run test:ui",
+    "node --check desktop/main.mjs",
+    "node --check desktop/preload.cjs",
+    "node --check mobile/capacitor.config.js",
+    "node --check public/sw.js",
+    "git -c core.autocrlf=false diff --check -- public desktop mobile server tests design-system package.json .gitignore relay.config.json HANDOFF.md"
+  ],
+  "stages": [
+    {
+      "title": "补齐总览图表的可读性和无障碍交互",
+      "prompt": "仅在当前 main 工作区继续。保留现有总览、三态外观、快捷键和弹窗改动，依据 design-system/personal-ledger/MASTER.md 核查 public/js/chart.js、effects.js 与相关样式。修正图表轴字过小、窄屏标签重叠、仅靠颜色或悬停传意的问题，保证键盘操作、减少动态效果和防窥状态可用。以虚构的空数据、单点和多日序列扩充回归测试。不要重做已完成的部分，不介入 cownose 工作树的账单、预算、还款等业务。禁读 data/、.env、真实密钥和账单，只用 tests/isolated-env.mjs、内存数据库与模拟数据，禁止连接真实服务。执行配置中的 checks，更新交接并按接力工具要求执行 check，不另开窗口。"
+    },
+    {
+      "title": "统一现有明细页和录入弹窗的触控与键盘体验",
+      "prompt": "限当前 main 工作区的既有资金、消费、羊毛、囤货界面。按 MASTER.md 检查小字号、触控热区、表单标签、焦点可见性和大型金额或长名称的布局，核验窄屏列表与桌面表格的操作可达性。用虚拟记录扩充 desktop/test-ui.mjs，覆盖筛选、编辑取消、键盘返回和防窥。仅修复可复现的界面问题，不改变记账规则或数据模型，不触碰或合并 cownose 工作树。禁读 data/、.env、真实密钥和账单，只用 tests/isolated-env.mjs、内存数据库与模拟数据，不连接真实服务。执行配置中的 checks，更新交接并执行 check，不另开窗口。"
+    },
+    {
+      "title": "核验桌面连接设置和移动端入口",
+      "prompt": "仅在当前 main 工作区对照 MASTER.md，完善 desktop/connect.html 的浅深色、按钮对比度和键盘选择状态，核查桌面窗口尺寸、菜单快捷键和移动端入口的安全区及外观回退。只用隐藏 Electron 窗口、临时配置、模拟桥接与本地虚拟页面核验，不打开已配置的客户端，不读写现有桌面用户配置，不访问云站点。不要改连接协议、部署或打包发布，不接手 cownose 业务。禁读 data/、.env、真实密钥和账单，沿用 tests/isolated-env.mjs 和内存数据库。执行配置中的 checks，更新交接并执行 check，不另开窗口。"
+    },
+    {
+      "title": "跨端回归和使用说明收尾",
+      "prompt": "仅在当前 main 工作区收尾。运行配置中的全部 checks，并用合成数据补验浅深色、系统外观、桌面键盘和手机尺寸下的盘点、快照、表单草稿保护及防窥。只处理本次界面升级造成的回归。将已验证操作、快捷键及隔离测试步骤同步到 README.md，明确模拟验证和未覆盖的真机范围，记录仍需人工核对的差异。禁止访问 data/、.env、真实密钥、账单或云端服务，沿用 tests/isolated-env.mjs 和内存数据库。不要切换、合并或修改 cownose 等其他工作树，不发布、不推送、不继续扩展阶段。更新 HANDOFF.md，执行 check 后结束。"
+    }
+  ]
+}

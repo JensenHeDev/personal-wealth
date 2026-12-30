@@ -1,185 +1,180 @@
-import { escapeHtml, formatMoney, pnlClass } from "./format.js";
+import { deltaArrow, escapeHtml, formatMoney, pnlClass } from "./format.js";
+
+// 外层 SVG 使用 CSS 像素，只有曲线路径随容器缩放。日期和数据点共用横坐标。
+function dateTicks(dates, xAt, endLabel) {
+  const last = dates.length - 1;
+  const indices = new Set([0, last]);
+  if (last >= 2) indices.add(Math.round(last / 2));
+  if (last >= 4) {
+    indices.add(Math.round(last / 4));
+    indices.add(Math.round(last * 3 / 4));
+  }
+  return [...indices].sort((a, b) => a - b).map((i) => {
+    const edge = last > 0 && (i === 0 || i === last);
+    const anchor = !edge ? "middle" : i === 0 ? "start" : "end";
+    const extra = !edge && i !== Math.round(last / 2);
+    const label = i === last && endLabel ? endLabel : dates[i].slice(5);
+    return `<text class="chart-tick num${extra ? " chart-tick-extra" : ""}" x="${xAt(i)}%" y="190"
+      text-anchor="${anchor}">${escapeHtml(label)}</text>`;
+  }).join("");
+}
+
+function renderTrend(container, { title, calloutId, svgClass, dates, endLabel, initial, xAt, plot, describe }) {
+  const last = dates.length - 1;
+  const controls = last > 0 ? `
+    <div class="chart-controls">
+      <button type="button" class="chart-step" data-step="-1" aria-label="${title}，上一条">←</button>
+      <span class="num chart-position"></span>
+      <button type="button" class="chart-step" data-step="1" aria-label="${title}，下一条">→</button>
+    </div>` : "";
+  container.innerHTML = `
+    <div class="trend-chart">
+      <div class="chart-heading">
+        <div id="${calloutId}" class="chart-callout num" aria-atomic="true"></div>
+        ${controls}
+      </div>
+      <div class="chart-plot" ${last > 0 ? `role="slider" tabindex="0" aria-label="${title}，选择日期"
+        aria-valuemin="1" aria-valuemax="${dates.length}" aria-describedby="${calloutId}-hint"` : ""}>
+        <svg class="${svgClass}" width="100%" height="198" aria-hidden="true">
+          ${plot}
+          ${dateTicks(dates, xAt, endLabel)}
+        </svg>
+      </div>
+      ${last > 0 ? `<div id="${calloutId}-hint" class="chart-hint">点选图表或用方向键切换日期，Home / End 跳到首尾</div>` : ""}
+    </div>`;
+
+  const chart = container.querySelector(".chart-plot");
+  const callout = container.querySelector(".chart-callout");
+  const position = container.querySelector(".chart-position");
+  const buttons = container.querySelectorAll(".chart-step");
+  const marks = chart.querySelectorAll("[data-idx]");
+  let selected = initial;
+  let shown = -1;
+  function show(i) {
+    if (shown === i) return;
+    marks[shown]?.classList.remove("is-current");
+    marks[i].classList.add("is-current");
+    shown = i;
+    callout.innerHTML = describe(i);
+    if (!last) return;
+    position.textContent = `${i + 1} / ${dates.length}`;
+    chart.setAttribute("aria-valuenow", i + 1);
+    const summary = callout.textContent.trim().replace(/\s+/g, " ");
+    chart.setAttribute("aria-valuetext", summary.replaceAll(formatMoney(0, { masked: true }), "金额已隐藏"));
+    buttons[0].setAttribute("aria-disabled", i === 0);
+    buttons[1].setAttribute("aria-disabled", i === last);
+  }
+  show(selected);
+  if (!last) return;
+
+  function select(i) {
+    selected = Math.max(0, Math.min(last, i));
+    show(selected);
+  }
+
+  // 悬停只预览，离开时恢复点击或键盘选定的日期。
+  for (const mark of marks) {
+    const i = Number(mark.dataset.idx);
+    mark.addEventListener("mouseenter", () => show(i));
+    mark.addEventListener("click", () => select(i));
+  }
+  chart.addEventListener("mouseleave", () => show(selected));
+  chart.addEventListener("focus", () => show(selected));
+  chart.addEventListener("keydown", (event) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
+    const keys = {
+      ArrowLeft: selected - 1, ArrowDown: selected - 1,
+      ArrowRight: selected + 1, ArrowUp: selected + 1,
+      Home: 0, End: last,
+    };
+    if (!Object.hasOwn(keys, event.key)) return;
+    event.preventDefault();
+    select(keys[event.key]);
+  });
+  for (const button of buttons) {
+    button.addEventListener("focus", () => callout.setAttribute("aria-live", "polite"));
+    button.addEventListener("blur", () => callout.removeAttribute("aria-live"));
+    button.addEventListener("click", () => {
+      select(selected + Number(button.dataset.step));
+    });
+  }
+}
+
+export function chartChange(cents, masked) {
+  const direction = masked ? "" : deltaArrow(cents);
+  return `<strong class="${masked ? "" : pnlClass(cents)}">${direction}${formatMoney(cents, { masked, showSign: true })}</strong>`;
+}
+
+export function chartOutflow(cents, masked) {
+  return `<strong class="${!masked && cents > 0 ? "text-loss" : ""}">${formatMoney(-cents, { masked })}</strong>`;
+}
+
+function snapshotDetails(s, masked) {
+  const change = s.net_worth_change_cents == null
+    ? "首条基准快照"
+    : `较${s.prev_snapshot_date ? " " + escapeHtml(s.prev_snapshot_date.slice(5)) : "上次"} ${chartChange(s.net_worth_change_cents, masked)}`;
+  return `
+    <div class="chart-summary">
+      <span>${escapeHtml(s.snapshot_date)}</span>
+      <strong class="chart-amount">${formatMoney(s.net_worth_cents, { masked })}</strong>
+      <span>${change}</span>
+    </div>
+    <div class="chart-breakdown">
+      <span>投资盈亏 ${chartChange(s.daily_investment_pnl_cents, masked)}</span>
+      <span>当日消费 ${chartOutflow(s.daily_expense_cents || 0, masked)}</span>
+      <span>羊毛结余 ${chartChange(s.wool_daily_balance_cents, masked)}</span>
+      <span>囤货口径 ${s.stockpile_mode_used === "market" ? "当前估值" : "成本价"}</span>
+    </div>`;
+}
 
 export function renderNetWorthChart(container, snapshots, masked) {
   if (!container) return;
-
-  if (!snapshots || snapshots.length === 0) {
+  if (!snapshots?.length) {
     container.innerHTML = `
       <div class="empty-box">
         <div style="font-weight:500;color:var(--ink);margin-bottom:4px;">尚未生成每日资产快照</div>
-        <div>录入账户余额后点击右上角「记录今日快照」，这里将自动绘制净资产长期走势曲线。</div>
-      </div>
-    `;
+        <div>录入账户余额后，选择「记录今日快照」即可查看净资产走势。</div>
+      </div>`;
     return;
   }
 
-  const recent = snapshots.slice(-30);
-  const width = 820;
-  const height = 220;
-  const padLeft = 14;
-  const padRight = 14;
-  const padTop = 22;
-  const padBottom = 30;
-  const plotW = width - padLeft - padRight;
-  const plotH = height - padTop - padBottom;
-
-  const vals = recent.map((s) => Number(s.net_worth_cents));
-  const minVal = Math.min(...vals);
-  const maxVal = Math.max(...vals);
-  const span = maxVal - minVal;
-  const safeSpan = span === 0 ? Math.max(Math.abs(maxVal) * 0.1, 10000) : span;
-  const yMin = span === 0 ? minVal - safeSpan / 2 : minVal - safeSpan * 0.14;
-  const yMax = span === 0 ? maxVal + safeSpan / 2 : maxVal + safeSpan * 0.14;
-
-  const getX = (i) =>
-    recent.length === 1 ? padLeft + plotW / 2 : padLeft + (i / (recent.length - 1)) * plotW;
-  const getY = (val) => padTop + plotH - ((val - yMin) / (yMax - yMin)) * plotH;
-
-  const points = recent.map((snap, i) => ({
-    x: getX(i),
-    y: getY(Number(snap.net_worth_cents)),
-    snap,
+  // 时间范围由总览选择器决定，避免将「90 天」和「全部」再次截成 30 条。
+  const last = snapshots.length - 1;
+  const values = snapshots.map((s) => Number(s.net_worth_cents));
+  const min = Math.min(...values);
+  const span = Math.max(...values) - min;
+  // 按真实日期间隔定位，缺失日不补数据。
+  const times = snapshots.map((s) => Date.parse(s.snapshot_date));
+  const duration = times[last] - times[0];
+  const xAt = (i) => duration ? (times[i] - times[0]) * 100 / duration : 50;
+  const points = values.map((value, i) => ({
+    x: xAt(i), y: span ? 150 - ((value - min) / span) * 124 : 88,
   }));
-
-  const linePath = points
-    .map((p, i) => `${i === 0 ? "M" : "L"} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
-    .join(" ");
-
-  const areaPath =
-    points.length > 1
-      ? `${linePath} L ${points[points.length - 1].x.toFixed(1)} ${(padTop + plotH).toFixed(
-          1
-        )} L ${points[0].x.toFixed(1)} ${(padTop + plotH).toFixed(1)} Z`
-      : "";
-
-  const hitW = recent.length > 1 ? plotW / recent.length : plotW;
-
-  const xLabels = points
-    .map((p, idx) => {
-      const show =
-        points.length <= 7 ||
-        idx === 0 ||
-        idx === points.length - 1 ||
-        idx === Math.floor(points.length / 2);
-      if (!show) return "";
-      const anchor =
-        idx === 0 && points.length > 1
-          ? "start"
-          : idx === points.length - 1 && points.length > 1
-          ? "end"
-          : "middle";
-      return `<text x="${p.x.toFixed(1)}" y="${
-        height - 7
-      }" text-anchor="${anchor}" fill="var(--chart-label)" font-size="11" class="num">${escapeHtml(
-        p.snap.snapshot_date.slice(5)
-      )}</text>`;
-    })
-    .join("");
-
-  container.innerHTML = `
-    <div id="chart-callout" style="display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:12px;padding:0 2px;"></div>
-    <div style="width:100%;overflow:hidden;">
-      <svg id="nw-svg" viewBox="0 0 ${width} ${height}" style="width:100%;height:215px;display:block;user-select:none;">
-        <defs>
-          <linearGradient id="nwGrad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color="var(--chart-line)" stop-opacity="0.1"/>
-            <stop offset="100%" stop-color="var(--chart-line)" stop-opacity="0"/>
-          </linearGradient>
-        </defs>
-        <line x1="${padLeft}" x2="${width - padRight}" y1="${padTop}" y2="${padTop}" stroke="var(--chart-grid)" stroke-dasharray="3 3" stroke-width="1"/>
-        <line x1="${padLeft}" x2="${width - padRight}" y1="${padTop + plotH / 2}" y2="${padTop + plotH / 2}" stroke="var(--chart-grid)" stroke-dasharray="3 3" stroke-width="1"/>
-        <line x1="${padLeft}" x2="${width - padRight}" y1="${padTop + plotH}" y2="${padTop + plotH}" stroke="var(--chart-grid)" stroke-width="1"/>
-        ${areaPath ? `<path d="${areaPath}" fill="url(#nwGrad)"/>` : ""}
-        ${
-          points.length > 1
-            ? `<path d="${linePath}" fill="none" stroke="var(--chart-line)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`
-            : ""
-        }
-        <line id="nw-cursor-line" x1="0" x2="0" y1="${padTop}" y2="${padTop + plotH}" stroke="var(--chart-cursor)" stroke-dasharray="3 3" stroke-width="1"/>
-        ${points
-          .map(
-            (p, idx) => `
-          <g class="nw-pt" data-idx="${idx}">
-            <circle class="nw-dot" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3" fill="var(--chart-dot-fill)" stroke="var(--chart-line)" stroke-width="1.6"/>
-            <rect x="${(p.x - hitW / 2).toFixed(1)}" y="0" width="${hitW.toFixed(1)}" height="${height}" fill="transparent" style="cursor:pointer;"/>
-          </g>`
-          )
-          .join("")}
-        ${xLabels}
-      </svg>
-    </div>
-  `;
-
-  const callout = container.querySelector("#chart-callout");
-  const cursorLine = container.querySelector("#nw-cursor-line");
-  const dots = container.querySelectorAll(".nw-dot");
-
-  function setActive(idx) {
-    const pt = points[idx] || points[points.length - 1];
-    const s = pt.snap;
-    cursorLine.setAttribute("x1", pt.x.toFixed(1));
-    cursorLine.setAttribute("x2", pt.x.toFixed(1));
-
-    dots.forEach((d, i) => {
-      if (i === idx) {
-        d.setAttribute("r", "4.8");
-        d.setAttribute("fill", "var(--chart-line)");
-      } else {
-        d.setAttribute("r", "2.8");
-        d.setAttribute("fill", "var(--chart-dot-fill)");
-      }
-    });
-
-    const deltaHtml =
-      s.net_worth_change_cents !== null
-        ? `<span class="num ${pnlClass(s.net_worth_change_cents)}" style="font-size:12.5px;font-weight:500;">
-            ${formatMoney(s.net_worth_change_cents, { masked, showSign: true })}
-            ${s.prev_snapshot_date ? `(较 ${escapeHtml(s.prev_snapshot_date.slice(5))})` : ""}
-           </span>`
-        : `<span class="text-subtle" style="font-size:12px;">首条基准快照</span>`;
-
-    callout.innerHTML = `
-      <div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;">
-        <span class="num text-muted" style="font-size:12.5px;font-weight:500;">${escapeHtml(
-          s.snapshot_date
-        )}</span>
-        <span class="num" style="font-size:19px;font-weight:650;letter-spacing:-0.02em;">${formatMoney(
-          s.net_worth_cents,
-          { masked }
-        )}</span>
-        ${deltaHtml}
-      </div>
-      <div class="num" style="display:flex;align-items:center;gap:14px;font-size:12px;color:var(--muted);flex-wrap:wrap;">
-        <span>投资盈亏(独立): <strong class="${pnlClass(
-          s.daily_investment_pnl_cents
-        )}">${formatMoney(s.daily_investment_pnl_cents, { masked, showSign: true })}</strong></span>
-        <span>当日消费(独立): <strong class="${
-          Number(s.daily_expense_cents || 0) > 0 ? "text-loss" : ""
-        }">${
-          Number(s.daily_expense_cents || 0) > 0
-            ? "-" + formatMoney(s.daily_expense_cents, { masked })
-            : formatMoney(0, { masked })
-        }</strong></span>
-        <span>羊毛结余(独立): <strong class="${pnlClass(
-          s.wool_daily_balance_cents
-        )}">${formatMoney(s.wool_daily_balance_cents, { masked, showSign: true })}</strong></span>
-        <span>囤货口径: <strong style="color:var(--ink-secondary);">${
-          s.stockpile_mode_used === "market" ? "当前估值" : "成本价"
-        }</strong></span>
-      </div>
-    `;
-  }
-
-  setActive(points.length - 1);
-
-  container.querySelectorAll(".nw-pt").forEach((el) => {
-    const idx = Number(el.getAttribute("data-idx"));
-    el.addEventListener("mouseenter", () => setActive(idx));
-    el.addEventListener("click", () => setActive(idx));
+  const line = points.map(({ x, y }) => `${x},${y}`).join(" ");
+  const edge = (i) => i <= 0 ? 0 : i > last ? 100 : (xAt(i - 1) + xAt(i)) / 2;
+  const plot = `
+    <defs>
+      <linearGradient id="nwGrad" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="var(--chart-line)" stop-opacity="0.1"/>
+        <stop offset="100%" stop-color="var(--chart-line)" stop-opacity="0"/>
+      </linearGradient>
+    </defs>
+    ${[8, 88, 168].map((y) => `<line x2="100%" y1="${y}" y2="${y}" stroke="var(--chart-grid)" stroke-dasharray="${y === 168 ? "none" : "3 3"}"/>`).join("")}
+    ${last ? `<svg viewBox="0 0 100 168" width="100%" height="168" preserveAspectRatio="none">
+      <polygon points="${line} 100,168 0,168" fill="url(#nwGrad)"/>
+      <polyline points="${line}" vector-effect="non-scaling-stroke" fill="none" stroke="var(--chart-line)" stroke-width="2" stroke-linejoin="round"/>
+    </svg>` : ""}
+    ${points.map(({ x, y }, i) => `
+      <g class="nw-pt" data-idx="${i}">
+        <line class="chart-cursor" x1="${x}%" x2="${x}%" y1="8" y2="168"/>
+        <circle class="nw-dot" cx="${x}%" cy="${y}" r="${last > 30 ? 0 : 2.8}"/>
+        <rect x="${edge(i)}%" width="${edge(i + 1) - edge(i)}%" height="100%" fill="transparent"/>
+      </g>`).join("")}`;
+  renderTrend(container, {
+    title: "每日净资产", calloutId: "chart-callout", svgClass: "nw-svg", initial: last,
+    dates: snapshots.map((s) => s.snapshot_date), xAt, plot,
+    describe: (i) => snapshotDetails(snapshots[i], masked),
   });
-
-  const svg = container.querySelector("#nw-svg");
-  svg.addEventListener("mouseleave", () => setActive(points.length - 1));
 }
 
 const DONUT_PALETTE = [
@@ -246,232 +241,147 @@ export function renderDonutChart(
     return item;
   });
 
+  const selected = selectedKey
+    ? arcs.findIndex((a) => String(a.key ?? a.label) === String(selectedKey))
+    : -1;
   container.innerHTML = `
     <div class="donut-layout">
       <div class="donut-svg-wrap">
-        <svg viewBox="0 0 ${size} ${size}" width="${size}" height="${size}" role="img" aria-label="${escapeHtml(
-          centerLabel
-        )}">
+        <svg viewBox="0 0 ${size} ${size}" width="${size}" height="${size}" aria-hidden="true">
           <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="var(--surface-muted)" stroke-width="18"/>
           <g transform="rotate(-90 ${cx} ${cy})">
-            ${arcs
-              .map(
-                (a, i) => `
+            ${arcs.map((a, i) => `
               <circle class="donut-seg" data-idx="${i}" cx="${cx}" cy="${cy}" r="${r}"
                 fill="none" stroke="${a.color}" stroke-width="18"
-                stroke-dasharray="${a.dashArray}" stroke-dashoffset="${a.dashOffset}"
-                stroke-linecap="butt"/>`
-              )
-              .join("")}
+                stroke-dasharray="${a.dashArray}" stroke-dashoffset="${a.dashOffset}"/>`).join("")}
           </g>
         </svg>
-        <div class="donut-center">
-          <div class="donut-center-label" id="donut-center-label">${escapeHtml(centerLabel)}</div>
-          <div class="donut-center-value num" id="donut-center-val">${formatMoney(sum, {
-            masked,
-          })}</div>
+        <div class="donut-center num">
+          <div class="donut-center-label"></div>
+          <div class="donut-center-value"></div>
         </div>
       </div>
-      <div class="donut-legend">
-        ${arcs
-          .map(
-            (a, i) => `
-          <div class="donut-legend-item" data-idx="${i}" tabindex="0" role="button">
-            <div style="display:flex;align-items:center;gap:8px;min-width:0;">
-              <span class="donut-dot" style="background:${a.color};"></span>
-              <span style="font-size:13px;font-weight:500;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(
-                a.label
-              )}</span>
-            </div>
-            <div class="num" style="display:flex;align-items:baseline;gap:8px;flex-shrink:0;">
-              <span style="font-size:13px;font-weight:600;color:var(--ink);">${formatMoney(
-                a.val,
-                { masked }
-              )}</span>
-              <span style="font-size:11.5px;color:var(--muted);min-width:42px;text-align:right;">${
-                a.pct
-              }%</span>
-            </div>
-          </div>`
-          )
-          .join("")}
+      <div class="donut-legend" role="group" aria-label="${escapeHtml(centerLabel)}${onSelect ? "，按分类筛选" : "，选择分项"}">
+        ${arcs.map((a, i) => `
+          <button type="button" class="donut-legend-item" data-idx="${i}" aria-pressed="${i === selected}">
+            <span class="donut-name">
+              <span class="donut-dot" style="background:${a.color}" aria-hidden="true"></span>
+              ${escapeHtml(a.label)}
+            </span>
+            <span class="donut-figures num">
+              <strong>${formatMoney(a.val, { masked })}</strong>
+              <span>${a.pct}%</span>
+            </span>
+          </button>`).join("")}
       </div>
-    </div>
-  `;
+    </div>`;
 
-  const labelEl = container.querySelector("#donut-center-label");
-  const valEl = container.querySelector("#donut-center-val");
-  const segEls = container.querySelectorAll(".donut-seg");
-  const legendEls = container.querySelectorAll(".donut-legend-item");
+  const labelEl = container.querySelector(".donut-center-label");
+  const valEl = container.querySelector(".donut-center-value");
+  const segmentEls = container.querySelectorAll(".donut-seg");
+  const buttons = container.querySelectorAll(".donut-legend-item");
+  let pinned = selected;
 
-  const defaultSelectedIdx = selectedKey
-    ? arcs.findIndex((a) => String(a.key ?? a.label) === String(selectedKey))
-    : -1;
-
-  function highlight(idx) {
-    const resolvedIdx = idx === null ? (defaultSelectedIdx >= 0 ? defaultSelectedIdx : null) : idx;
-    if (resolvedIdx === null || !arcs[resolvedIdx]) {
-      labelEl.textContent = centerLabel;
-      valEl.textContent = formatMoney(sum, { masked });
-      segEls.forEach((el) => {
-        el.setAttribute("stroke-width", "18");
-        el.style.opacity = "1";
-      });
-      legendEls.forEach((el) => el.classList.remove("active"));
+  function highlight(index) {
+    const target = arcs[index];
+    labelEl.textContent = target ? `${target.label} · ${target.pct}%` : centerLabel;
+    valEl.textContent = formatMoney(target ? target.val : sum, { masked });
+    segmentEls.forEach((el, i) => {
+      el.setAttribute("stroke-width", target ? (i === index ? "22" : "16") : "18");
+      el.style.opacity = !target || i === index ? "1" : "0.45";
+      buttons[i].classList.toggle("active", i === index);
+    });
+  }
+  function activate(index) {
+    if (onSelect) {
+      const restoreFocus = document.activeElement === buttons[index];
+      onSelect(arcs[index]);
+      // 分类筛选可能同步重建整个消费页。仅在图例原本有焦点时归还焦点。
+      if (restoreFocus && !container.isConnected && container.id) {
+        document.getElementById(container.id)?.querySelectorAll(".donut-legend-item")[index]?.focus({ preventScroll: true });
+      }
       return;
     }
-    const target = arcs[resolvedIdx];
-    labelEl.textContent = `${target.label} · ${target.pct}%`;
-    valEl.textContent = formatMoney(target.val, { masked });
-    segEls.forEach((el, i) => {
-      el.setAttribute("stroke-width", i === resolvedIdx ? "22" : "16");
-      el.style.opacity = i === resolvedIdx ? "1" : "0.45";
-    });
-    legendEls.forEach((el, i) => el.classList.toggle("active", i === resolvedIdx));
+    pinned = pinned === index ? -1 : index;
+    buttons.forEach((button, i) => button.setAttribute("aria-pressed", i === pinned));
+    highlight(pinned);
   }
-
-  if (defaultSelectedIdx >= 0) {
-    highlight(defaultSelectedIdx);
-  }
-
-  segEls.forEach((el) => {
-    const idx = Number(el.getAttribute("data-idx"));
-    el.addEventListener("mouseenter", () => highlight(idx));
-    el.addEventListener("mouseleave", () => highlight(null));
-    el.addEventListener("click", () => {
-      if (onSelect && arcs[idx]) {
-        onSelect(arcs[idx]);
-      } else {
-        highlight(idx);
-      }
-    });
-  });
-  legendEls.forEach((el) => {
-    const idx = Number(el.getAttribute("data-idx"));
-    el.addEventListener("mouseenter", () => highlight(idx));
-    el.addEventListener("mouseleave", () => highlight(null));
-    el.addEventListener("focus", () => highlight(idx));
-    el.addEventListener("blur", () => highlight(null));
-    el.addEventListener("click", () => {
-      if (onSelect && arcs[idx]) {
-        onSelect(arcs[idx]);
-      } else {
-        highlight(idx);
-      }
-    });
+  highlight(pinned);
+  buttons.forEach((button, i) => {
+    for (const el of [button, segmentEls[i]]) {
+      el.addEventListener("mouseenter", () => highlight(i));
+      el.addEventListener("mouseleave", () => highlight(pinned));
+      el.addEventListener("click", () => activate(i));
+    }
+    button.addEventListener("focus", () => highlight(i));
+    button.addEventListener("blur", () => highlight(pinned));
   });
 }
 
-/**
- * 原生 SVG 近 14 天每日消费趋势柱状图（带日均虚线与悬停联动）
- */
-export function renderExpenseBarChart(container, { records = [], today, masked = false }) {
-  if (!container) return;
-
+export function expenseChartDays(records, today) {
   const days = [];
-  const baseDate = new Date(`${today}T12:00:00+08:00`);
+  const baseDate = new Date(`${today}T00:00:00Z`);
   for (let i = 13; i >= 0; i--) {
     const d = new Date(baseDate);
-    d.setDate(d.getDate() - i);
+    d.setUTCDate(d.getUTCDate() - i);
     const iso = d.toISOString().slice(0, 10);
-    days.push({ date: iso, label: iso.slice(5), totalCents: 0, count: 0 });
+    days.push({ date: iso, totalCents: 0, count: 0 });
   }
   const byDate = new Map(days.map((d) => [d.date, d]));
   for (const r of records) {
     const bucket = byDate.get(r.expense_date);
     if (bucket) {
       bucket.totalCents += Number(r.amount_cents || 0);
-      bucket.count += 1;
+      bucket.count += Number(r.cnt ?? 1);
     }
   }
 
+  return days;
+}
+
+export function renderExpenseBarChart(container, { records = [], today, masked = false }) {
+  if (!container) return;
+  const days = expenseChartDays(records, today);
   const total14 = days.reduce((acc, d) => acc + d.totalCents, 0);
   if (total14 <= 0) {
     container.innerHTML = `<div class="empty-box" style="padding:28px 14px;">近 14 天暂无消费记录，记一笔后将自动绘制每日支出柱状图。</div>`;
     return;
   }
 
+  const xAt = (i) => (i + 0.5) * 100 / days.length;
   const maxCents = Math.max(...days.map((d) => d.totalCents), 100);
-  const avgCents = Math.round(total14 / 14);
-  const width = 560;
-  const height = 196;
-  const padL = 8;
-  const padR = 8;
-  const padT = 18;
-  const padB = 28;
-  const plotW = width - padL - padR;
-  const plotH = height - padT - padB;
-  const slotW = plotW / days.length;
-  const barW = Math.max(12, Math.min(26, slotW - 10));
-  const avgY = padT + plotH - (avgCents / maxCents) * plotH;
+  const avgCents = Math.round(total14 / days.length);
+  const avgY = 168 - (avgCents / maxCents) * 150;
+  const plot = `
+    <line x2="100%" y1="168" y2="168" stroke="var(--chart-grid)"/>
+    ${days.map((d, i) => {
+      const h = d.totalCents ? Math.max(4, d.totalCents / maxCents * 150) : 2;
+      const fill = d.totalCents ? (d.date === today ? "var(--loss-ink)" : "var(--accent)") : "var(--border-strong)";
+      return `
+        <g class="exp-bar-g" data-idx="${i}">
+          <line class="chart-cursor" x1="${xAt(i)}%" x2="${xAt(i)}%" y1="8" y2="168"/>
+          <rect class="bar-col-rect" x="${(i + 0.16) * 100 / days.length}%" y="${168 - h}"
+            width="${68 / days.length}%" height="${h}" rx="3" fill="${fill}"/>
+          <rect x="${i * 100 / days.length}%" width="${100 / days.length}%" height="100%" fill="transparent"/>
+        </g>`;
+    }).join("")}
+    <line x2="100%" y1="${avgY}" y2="${avgY}" stroke="var(--ink)" stroke-dasharray="4 3" pointer-events="none"/>`;
 
-  container.innerHTML = `
-    <div id="exp-bar-callout" class="num" style="display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:10px;font-size:12.5px;"></div>
-    <svg class="bar-chart-svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="近14天每日消费趋势">
-      <line x1="${padL}" x2="${width - padR}" y1="${padT + plotH}" y2="${padT + plotH}" stroke="var(--chart-grid)" stroke-width="1"/>
-      <line x1="${padL}" x2="${width - padR}" y1="${avgY.toFixed(1)}" y2="${avgY.toFixed(1)}" stroke="var(--accent)" stroke-dasharray="4 3" stroke-width="1.2" opacity="0.7"/>
-      ${days
-        .map((d, i) => {
-          const cx = padL + i * slotW + slotW / 2;
-          const x = cx - barW / 2;
-          const h = d.totalCents > 0 ? Math.max(4, (d.totalCents / maxCents) * plotH) : 2;
-          const y = padT + plotH - h;
-          const isToday = i === days.length - 1;
-          const fill = d.totalCents > 0 ? (isToday ? "var(--loss)" : "var(--accent)") : "var(--surface-muted)";
-          const showLbl = i === 0 || i === 4 || i === 9 || i === days.length - 1;
-          return `
-            <g class="exp-bar-g" data-idx="${i}">
-              <rect x="${(cx - slotW / 2).toFixed(1)}" y="0" width="${slotW.toFixed(1)}" height="${height}" fill="transparent" style="cursor:pointer;"/>
-              <rect class="bar-col-rect" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}" rx="4" fill="${fill}" opacity="${d.totalCents > 0 ? "0.88" : "0.6"}"/>
-              ${
-                showLbl
-                  ? `<text x="${cx.toFixed(1)}" y="${height - 8}" text-anchor="middle" fill="var(--chart-label)" font-size="10.5" class="num">${escapeHtml(
-                      d.label
-                    )}</text>`
-                  : ""
-              }
-            </g>
-          `;
-        })
-        .join("")}
-    </svg>
-  `;
-
-  const callout = container.querySelector("#exp-bar-callout");
-  const barRects = container.querySelectorAll(".bar-col-rect");
-
-  function setFocus(idx) {
-    const d = days[idx] || days[days.length - 1];
-    barRects.forEach((r, i) => {
-      r.setAttribute("opacity", i === idx ? "1" : days[i].totalCents > 0 ? "0.6" : "0.45");
-    });
-    callout.innerHTML = `
-      <div style="display:flex;align-items:baseline;gap:8px;">
-        <span class="text-muted">${escapeHtml(d.date)}</span>
-        <strong class="${d.totalCents > 0 ? "text-loss" : ""}" style="font-size:15px;">${
-      d.totalCents > 0 ? "-" + formatMoney(d.totalCents, { masked }) : formatMoney(0, { masked })
-    }</strong>
-        <span class="text-subtle">${d.count} 笔</span>
-      </div>
-      <div class="text-subtle">14日合计 <strong style="color:var(--ink-secondary);">${formatMoney(
-        total14,
-        { masked }
-      )}</strong> · 日均 ${formatMoney(avgCents, { masked })}</div>
-    `;
-  }
-
-  let defaultIdx = days.length - 1;
-  for (let i = days.length - 1; i >= 0; i--) {
-    if (days[i].totalCents > 0) {
-      defaultIdx = i;
-      break;
-    }
-  }
-  setFocus(defaultIdx);
-
-  container.querySelectorAll(".exp-bar-g").forEach((g) => {
-    const idx = Number(g.getAttribute("data-idx"));
-    g.addEventListener("mouseenter", () => setFocus(idx));
-    g.addEventListener("click", () => setFocus(idx));
+  renderTrend(container, {
+    title: "近 14 天每日消费", calloutId: "exp-bar-callout", svgClass: "bar-chart-svg", endLabel: "今日",
+    dates: days.map((d) => d.date), initial: days.findLastIndex((d) => d.totalCents > 0), xAt, plot,
+    describe(i) {
+      const d = days[i];
+      return `
+        <div class="chart-summary">
+          <span>${escapeHtml(d.date)}${d.date === today ? "（今日）" : ""}</span>
+          ${chartOutflow(d.totalCents, masked)}
+          <span>${d.count} 笔</span>
+        </div>
+        <div class="chart-breakdown">
+          <span>14 日合计 <strong>${formatMoney(total14, { masked })}</strong></span>
+          <span>日均（虚线） ${formatMoney(avgCents, { masked })}</span>
+        </div>`;
+    },
   });
 }

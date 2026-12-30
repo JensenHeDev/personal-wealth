@@ -1,34 +1,40 @@
 import { apiFetch } from "../api.js";
-import { mountMagneticDotField } from "../effects.js";
+import { brand, contours } from "../art.js";
 import { escapeHtml } from "../format.js";
 import { icons } from "../icons.js";
-import { appActions, cleanupViewEffects, setEffectCleanup, state, toggleTheme } from "../state.js";
+import { serviceInfo } from "../ledger-host.js";
+import { appActions, cleanupViewEffects, state, toggleTheme } from "../state.js";
 import { appRoot, bindSafeSubmit, showToast } from "../ui.js";
 
 export function renderAuth() {
   cleanupViewEffects();
   const showSwitch = state.allowRegistration && state.hasAnyUser;
   const isReg = state.authMode === "register";
+  const service = serviceInfo(location.href, state.masked);
 
   appRoot.innerHTML = `
     <div class="auth-shell">
-      <canvas id="auth-dot-field" class="auth-dot-field" aria-hidden="true"></canvas>
-      <button type="button" id="btn-toggle-theme-auth" class="btn btn-ghost auth-theme-toggle" title="${
-        state.theme === "dark" ? "切换到白天模式" : "切换到黑夜模式"
-      }">
-        ${state.theme === "dark" ? icons.sun : icons.moon}
+      <section class="auth-cover">
+        <div class="auth-wordmark">${brand}Personal Ledger</div>
+        <div class="auth-intro"><p>个人资产账本</p><strong>看清每一笔，<br>也看见全貌。</strong></div>
+        ${contours}
+        <div class="auth-caption">${icons.shield} 私人账本 · 独立账户</div>
+      </section>
+      <button type="button" id="btn-toggle-theme-auth" class="btn btn-ghost auth-theme-toggle">
+        <span class="switch-to-light" role="img" aria-label="切换到浅色" title="切换到浅色">${icons.sun}</span>
+        <span class="switch-to-dark" role="img" aria-label="切换到深色" title="切换到深色">${icons.moon}</span>
       </button>
       <div class="auth-container">
         <div class="auth-brand">
-          <div class="auth-logo">${icons.shield}</div>
-          <h1>Personal Ledger</h1>
-          <p>${
-            !state.hasAnyUser
-              ? "首次启用 · 创建你的私有个人资产账本"
-              : "清爽、可信、克制的个人每日财务仪表盘"
-          }</p>
+          <div class="auth-wordmark">${brand}Personal Ledger</div>
+          <h1>${isReg ? "创建个人账本" : "欢迎回来"}</h1>
+          <div class="ledger-service">
+            <strong>${service.label} · <bdi id="login-origin">${escapeHtml(service.address)}</bdi></strong>
+            ${state.masked ? '<button type="button" class="btn btn-secondary" id="login-address" aria-controls="login-origin" aria-expanded="false">查看服务地址</button>' : ""}
+            ${service.insecure ? '<span class="service-warning">连接未加密，请先确认服务地址。</span>' : ""}
+            <span>切换服务不会迁移或合并账本。</span>
+          </div>
         </div>
-
         <div class="auth-card">
           ${
             showSwitch
@@ -69,15 +75,26 @@ export function renderAuth() {
         </div>
 
         <div class="auth-footnote">
-          密码采用 Scrypt 加盐哈希存储 · 会话经 HttpOnly 安全保护<br/>
-          不采集网银密码、短信验证码或完整银行卡号
+          ${icons.shield} 请勿填写银行卡号、网银密码或验证码
         </div>
       </div>
     </div>
   `;
 
-  document.getElementById("btn-toggle-theme-auth").addEventListener("click", toggleTheme);
-  setEffectCleanup("authField", mountMagneticDotField(document.getElementById("auth-dot-field")));
+  const reveal = document.getElementById("login-address");
+  if (reveal) reveal.onclick = () => {
+    const shown = reveal.getAttribute("aria-expanded") === "true";
+    document.getElementById("login-origin").textContent = serviceInfo(location.href, shown).address;
+    reveal.setAttribute("aria-expanded", String(!shown));
+    reveal.textContent = shown ? "查看服务地址" : "隐藏服务地址";
+  };
+  const themeButton = document.getElementById("btn-toggle-theme-auth");
+  themeButton.onclick = toggleTheme;
+  appRoot.querySelectorAll(".form-field").forEach((group, index) => {
+    const input = group.querySelector("input");
+    input.id = "auth-field-" + index;
+    group.querySelector("label").htmlFor = input.id;
+  });
 
   appRoot.querySelectorAll("[data-auth-mode]").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -109,7 +126,7 @@ export function renderAuth() {
         });
         state.authenticated = true;
         state.hasAnyUser = true;
-        await appActions.refreshDashboard();
+        await appActions.loadRoute();
       } catch (err) {
         errBox.innerHTML = `<div class="error-box">${escapeHtml(err.message)}</div>`;
       }

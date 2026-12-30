@@ -15,14 +15,50 @@ export function showToast(message, isError = false) {
   }, 2800);
 }
 
+// Capture a logical control as well as its DOM node. Dashboard refreshes can
+// replace a row while a modal is open, including during a conflict recheck.
+export function rememberFocus(root = appRoot) {
+  const node = document.activeElement;
+  if (!node || !root.contains(node)) return () => {};
+  const key = [...node.attributes].find(a => /^data-(refund|reverse-cash|edit-exp|del-exp|edit-plan|pay|edit-rule|tab)$/.test(a.name));
+  const selector = node.dataset.itemAction ? `[data-item="${node.closest("[data-item]").dataset.item}"] [data-item-action="${node.dataset.itemAction}"]` : node.id ? "#" + CSS.escape(node.id) : key ? "[" + key.name + '="' + CSS.escape(key.value) + '"]' : "";
+  const position = node instanceof HTMLInputElement ? [node.selectionStart, node.selectionEnd] : [];
+  return () => {
+    if (root.inert) return;
+    const target = node.isConnected ? node : (selector && root.querySelector(selector)) ||
+      root.querySelector(".journal-list, .workspace-title h1, .modal-title");
+    target?.focus({ preventScroll: true });
+    if (position[0] != null && target instanceof HTMLInputElement) target.setSelectionRange(...position);
+  };
+}
+
+const focusSelector = 'a[href],button,input,select,textarea,summary,[tabindex],[contenteditable="true"]';
+function trapTab(event, dialog) {
+  if (event.key !== "Tab" || !dialog) return;
+  const controls = [...dialog.querySelectorAll(focusSelector)].filter(el =>
+    el.tabIndex >= 0 && !el.matches(":disabled") && !el.closest("[inert]") && el.getClientRects().length &&
+    getComputedStyle(el).visibility !== "hidden" &&
+    (el.type !== "radio" || el.checked || !el.form?.elements.namedItem(el.name)?.value));
+  const index = controls.indexOf(document.activeElement);
+  if (index < 0 || (event.shiftKey ? index === 0 : index === controls.length - 1)) {
+    event.preventDefault();
+    (controls[event.shiftKey ? controls.length - 1 : 0] || dialog).focus();
+  }
+}
+
+let restoreModalFocus = null;
+let unmountModal = null;
 let modalDirty = false;
 let modalCloseTimer = null;
 
 export function setModalDirty(flag) {
   modalDirty = Boolean(flag);
+  const note = modalRoot.querySelector("[data-sync-note]");
+  if (note) note.dataset.dirty = String(modalDirty);
 }
 
 export function closeModal(immediate = false) {
+  activeConfirmClose?.();
   modalDirty = false;
   clearModalRequestKey();
   if (modalCloseTimer) {
@@ -30,15 +66,19 @@ export function closeModal(immediate = false) {
     modalCloseTimer = null;
   }
   const bg = modalRoot.querySelector(".modal-backdrop");
-  if (!bg || immediate) {
-    modalRoot.innerHTML = "";
-    return;
-  }
-  bg.classList.add("is-closing");
-  modalCloseTimer = setTimeout(() => {
-    modalRoot.innerHTML = "";
+  function finish() {
+    unmountModal?.();
+    unmountModal = null;
+    modalRoot.replaceChildren();
     modalCloseTimer = null;
-  }, 115);
+    appRoot.inert = !!activeConfirmClose;
+    restoreModalFocus?.();
+    restoreModalFocus = null;
+    document.dispatchEvent(new Event("ledger-modal-closed"));
+  }
+  if (!bg || immediate || matchMedia("(prefers-reduced-motion: reduce)").matches) return finish();
+  bg.classList.add("is-closing");
+  modalCloseTimer = setTimeout(finish, 115);
 }
 
 export function bindSafeSubmit(formEl, asyncHandler, loadingText = "正在保存…") {
@@ -47,8 +87,9 @@ export function bindSafeSubmit(formEl, asyncHandler, loadingText = "正在保存
     e.preventDefault();
     if (formEl.dataset.submitting === "1") return;
     formEl.dataset.submitting = "1";
+    formEl.setAttribute("aria-busy", "true");
 
-    const submitBtn = formEl.querySelector('button[type="submit"]');
+    const submitBtn = e.submitter || formEl.querySelector('button[type="submit"]');
     const origHtml = submitBtn ? submitBtn.innerHTML : "";
     if (submitBtn) {
       submitBtn.disabled = true;
@@ -59,6 +100,7 @@ export function bindSafeSubmit(formEl, asyncHandler, loadingText = "正在保存
       await asyncHandler(e);
     } finally {
       formEl.dataset.submitting = "0";
+      formEl.removeAttribute("aria-busy");
       if (submitBtn && submitBtn.isConnected) {
         submitBtn.disabled = false;
         submitBtn.innerHTML = origHtml;
@@ -72,6 +114,7 @@ export function bindSafeClick(btnEl, asyncHandler) {
   if (!btnEl) return;
   btnEl.addEventListener("click", async (e) => {
     if (btnEl.dataset.busy === "1") return;
+    const focused = document.activeElement === btnEl;
     btnEl.dataset.busy = "1";
     btnEl.disabled = true;
     try {
@@ -80,12 +123,16 @@ export function bindSafeClick(btnEl, asyncHandler) {
       btnEl.dataset.busy = "0";
       if (btnEl.isConnected) {
         btnEl.disabled = false;
+        if (focused && document.activeElement === document.body) btnEl.focus({ preventScroll: true });
       }
     }
   });
 }
 
 let activeConfirmClose = null;
+export function dialogOpen() {
+  return !!activeConfirmClose || !!modalRoot.firstElementChild;
+}
 
 /**
  * 统一自定义确认弹窗（替代浏览器原生丑陋的 window.confirm）
@@ -97,6 +144,8 @@ export function confirmDialog({
   cancelText = "取消",
   danger = true,
 } = {}) {
+  if (activeConfirmClose) return Promise.resolve(false);
+  const restore = rememberFocus(modalRoot.firstElementChild ? modalRoot : appRoot);
   return new Promise((resolve) => {
     const host = document.createElement("div");
     const iconSvg = danger
@@ -125,6 +174,7 @@ export function confirmDialog({
       </div>
     `;
     document.body.appendChild(host);
+    appRoot.inert = modalRoot.inert = true;
 
     const bg = host.querySelector(".confirm-backdrop");
     const cancelBtn = host.querySelector("[data-confirm-cancel]");
@@ -137,6 +187,12 @@ export function confirmDialog({
       activeConfirmClose = null;
       window.removeEventListener("keydown", onKey, true);
       bg.classList.add("is-closing");
+      host.inert = true;
+      bg.removeAttribute("aria-modal");
+      bg.querySelector(".confirm-title").removeAttribute("id");
+      modalRoot.inert = false;
+      appRoot.inert = !!modalRoot.firstElementChild;
+      restore();
       resolve(result);
       setTimeout(() => {
         host.remove();
@@ -144,6 +200,8 @@ export function confirmDialog({
     }
 
     function onKey(e) {
+      if (e.isComposing) return;
+      trapTab(e, bg);
       if (e.key === "Escape") {
         e.preventDefault();
         e.stopPropagation();
@@ -158,11 +216,17 @@ export function confirmDialog({
     bg.addEventListener("mousedown", (e) => {
       if (e.target === bg) finish(false);
     });
-    okBtn.focus();
+    (danger ? cancelBtn : okBtn).focus();
   });
 }
 
 export async function requestCloseModal() {
+  if (activeConfirmClose) return activeConfirmClose();
+  if (modalCloseTimer || !modalRoot.firstElementChild) return;
+  if (modalRoot.querySelector('[aria-busy="true"], [data-busy="1"], .statement-stage[inert]')) {
+    showToast("正在处理，请稍候");
+    return;
+  }
   if (modalDirty) {
     const ok = await confirmDialog({
       title: "放弃未保存的修改？",
@@ -177,12 +241,19 @@ export async function requestCloseModal() {
 }
 
 window.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && !activeConfirmClose && modalRoot.innerHTML) {
+  if (e.isComposing || activeConfirmClose || !modalRoot.firstElementChild || e.defaultPrevented) return;
+  trapTab(e, modalRoot.querySelector(".modal-panel"));
+  if (e.key === "Escape") {
+    e.preventDefault();
     requestCloseModal();
   }
 });
 
-export function bindModalDismiss() {
+export function bindModalDismiss(dispose = null) {
+  unmountModal?.();
+  unmountModal = dispose;
+  restoreModalFocus ||= rememberFocus();
+  appRoot.inert = true;
   if (modalCloseTimer) {
     clearTimeout(modalCloseTimer);
     modalCloseTimer = null;
@@ -194,12 +265,85 @@ export function bindModalDismiss() {
   const closeBtn = document.getElementById("modal-close");
   const cancelBtn = document.getElementById("modal-cancel");
 
+  if (closeBtn) closeBtn.setAttribute("aria-label", "关闭对话框");
   if (panel) {
-    const markDirty = () => {
-      modalDirty = true;
+    panel.tabIndex = -1;
+    panel.setAttribute("role", "dialog");
+    panel.setAttribute("aria-modal", "true");
+    const title = panel.querySelector(".modal-title");
+    if (title) {
+      title.tabIndex = -1;
+      title.id ||= "current-dialog-title";
+      panel.setAttribute("aria-labelledby", title.id);
+    }
+    panel.querySelectorAll("input.num:not([type])").forEach(el => {
+      if (!el.hasAttribute("inputmode") && !el.hasAttribute("data-qfund-pnl") && !el.name.includes("pnl")) el.inputMode = "decimal";
+    });
+    panel.querySelectorAll(".form-field").forEach((group, index) => {
+      const label = group.querySelector(":scope > label.form-label");
+      const input = group.querySelector("input,textarea,select");
+      if (label && input && !label.htmlFor) {
+        input.id ||= "dialog-field-" + index;
+        label.htmlFor = input.id;
+      }
+    });
+    if (!panel.querySelector(".sheet-grabber")) {
+      const grabber = document.createElement("div");
+      grabber.className = "sheet-grabber";
+      grabber.setAttribute("aria-hidden", "true");
+      panel.prepend(grabber);
+    }
+
+    // 拖动只从抽屉顶部开始，表单滚动、横滑和系统取消手势都不能触发关闭。
+    let start = null;
+    let distance = 0;
+    function endDrag(event) {
+      if (!start) return;
+      start = null;
+      panel.style.transition = "";
+      panel.style.transform = "";
+      if (event.type === "touchend" && distance > 82) requestCloseModal();
+      distance = 0;
+    }
+
+    panel.addEventListener("touchstart", (event) => {
+      if (start) endDrag(event);
+      if (window.innerWidth > 640 || event.touches.length !== 1 || panel.scrollTop > 0) return;
+      if (!event.target.closest(".sheet-grabber, .modal-header") || event.target.closest("button")) return;
+      const touch = event.touches[0];
+      start = { x: touch.clientX, y: touch.clientY };
+    }, { passive: true });
+
+    panel.addEventListener("touchmove", (event) => {
+      if (!start) return;
+      const touch = event.touches[0];
+      if (event.touches.length !== 1 || panel.scrollTop > 0) return endDrag(event);
+      const dy = touch.clientY - start.y;
+      if (dy < 0 || Math.abs(touch.clientX - start.x) > dy) return endDrag(event);
+      distance = dy;
+      if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        panel.style.transition = "none";
+        panel.style.transform = `translateY(${Math.min(dy * 0.72, 220)}px)`;
+      }
+    }, { passive: true });
+
+    panel.addEventListener("touchend", endDrag, { passive: true });
+    panel.addEventListener("touchcancel", endDrag, { passive: true });
+
+    const markDirty = (event) => {
+      if (event.target.type === "search") return;
+      setModalDirty(true);
     };
     panel.addEventListener("input", markDirty);
     panel.addEventListener("change", markDirty);
+    // Give explicit field focus from the caller priority over the heading.
+    queueMicrotask(() => {
+      const active = document.activeElement;
+      const protectAmount = document.documentElement.dataset.masked === "true" && active.matches("input.num") && active.value;
+      if (panel.isConnected && (protectAmount || !panel.contains(active)) && !activeConfirmClose) {
+        (title || panel).focus({ preventScroll: true });
+      }
+    });
   }
 
   if (bg && panel) {
@@ -219,20 +363,7 @@ export function bindModalDismiss() {
 /**
  * 通用列表分页切片与分页栏渲染（统一控制所有长表格高度，每页默认 10 条）
  */
-export function paginateList(items, currentPage = 1, pageSize = 10) {
-  const total = items.length;
-  const totalPages = Math.max(1, Math.ceil(total / pageSize));
-  const page = Math.min(Math.max(1, Number(currentPage) || 1), totalPages);
-  const startIdx = (page - 1) * pageSize;
-  return {
-    items: items.slice(startIdx, startIdx + pageSize),
-    page,
-    totalPages,
-    total,
-    startIdx,
-    endIdx: Math.min(startIdx + pageSize, total),
-  };
-}
+export { paginateList } from "./ledger.js";
 
 export function renderPaginationHtml(meta, prefix) {
   if (!meta || meta.totalPages <= 1) return "";

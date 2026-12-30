@@ -1,13 +1,17 @@
 {
   "name": "personal-wealth",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "license": "MIT",
   "type": "module",
-  "description": "清爽、可信、克制的私有个人资产管理与每日净值仪表盘（Node.js 22 + SQLite 零外部依赖）",
+  "description": "Personal Ledger 个人账本与资产管理，支持盘点、关联流水、预算、对账与备份恢复",
   "scripts": {
     "start": "node --no-warnings server/index.mjs",
     "dev": "node --no-warnings --watch server/index.mjs",
-    "test": "node --no-warnings --test tests/*.test.mjs"
+    "test": "node --no-warnings --test tests/*.test.mjs",
+    "typecheck": "vue-tsc --noEmit -p frontend/tsconfig.json",
+    "build:ui": "npm run typecheck && node scripts/build-ui.mjs",
+    "check:ui": "npm run typecheck && node scripts/build-ui.mjs --check",
+    "test:platform": "node --no-warnings tests/platform.mjs"
   },
   "engines": {
     "node": ">=22.5.0"
@@ -15,5 +19,12 @@
   "dependencies": {
     "@libsql/client": "^0.18.0",
     "@neondatabase/serverless": "^1.2.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "5.2.4",
+    "typescript": "5.9.3",
+    "vite": "6.4.6",
+    "vue": "3.5.48",
+    "vue-tsc": "3.4.5"
   }
 }

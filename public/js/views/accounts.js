@@ -1,5 +1,8 @@
+import { mountInvestments } from "./investments.js";
+import { decimal } from "../position.js";
+import { accountName } from "../modals/bills.js";
 import { apiFetch } from "../api.js";
-import { CREDIT_CATEGORY_LABELS, FUND_CATEGORY_LABELS, escapeHtml, formatMoney, pnlClass } from "../format.js";
+import { CREDIT_CATEGORY_LABELS, FUND_CATEGORY_LABELS, centsToInputYuan, escapeHtml, formatMoney, pnlClass } from "../format.js";
 import { icons } from "../icons.js";
 import { openCreditModal, openFundModal, openQuickCheckinModal } from "../modals/accounts.js";
 import { appActions, state } from "../state.js";
@@ -17,6 +20,10 @@ export function renderAccountsTab(container) {
   const { fundAccounts, creditAccounts, metrics } = state.dashboard;
   const masked = state.masked;
 
+  const creditLedger = c => c.ledger_since
+    ? `<div class="ledger-origin">${escapeHtml(c.ledger_since)} 起 · 期初欠款 ${formatMoney(c.opening_cents, { masked })}
+        ${c.surplus_cents ? " · 溢缴款 " + formatMoney(c.surplus_cents, { masked }) : ""}</div>`
+    : `<button type="button" class="text-action ledger-enable" data-enable-credit="${c.id}">开启流水</button>`;
   const creditCards = creditAccounts.filter((c) => c.category === "credit_card");
   const otherDebts = creditAccounts.filter((c) => c.category !== "credit_card");
   const syncableCount = fundAccounts.filter(
@@ -55,7 +62,7 @@ export function renderAccountsTab(container) {
     tencent: "腾讯行情",
     sina: "新浪备源",
     eastmoney: "东财备源",
-    fundgz: "天天基金估值",
+    fundgz: "天天基金",
     pingzhongdata: "天天基金净值",
     sina_fund: "新浪基金备源",
   };
@@ -66,7 +73,8 @@ export function renderAccountsTab(container) {
     const nav = Number(f.quote_nav_micros || 0) / 10000;
     const chgPct = Number(f.quote_change_pct || 0);
     const pctCls = chgPct > 0 ? "up" : chgPct < 0 ? "down" : "flat";
-    const srcLabel = QUOTE_SOURCE_LABELS[f.quote_source] || f.quote_source || "";
+    const srcLabel = [QUOTE_SOURCE_LABELS[f.quote_source] || f.quote_source,
+      ({estimate:"估值", confirmed:"确认净值", market:"证券行情", manual:"手工盘点", opening:"期初", buy:"买入", sell:"卖出"})[f.price_kind]].filter(Boolean).join(" · ");
     return `
       <div class="account-row">
         <div class="account-main" style="min-width:0;">
@@ -77,7 +85,7 @@ export function renderAccountsTab(container) {
                 ? `<span class="ticker-badge num" style="flex-shrink:0;">${escapeHtml(
                     f.ticker.toUpperCase()
                   )}</span>`
-                : `<span class="pill pill-neutral" style="padding:1px 8px;font-size:11px;flex-shrink:0;">
+                : `<span class="pill pill-neutral" style="padding:1px 8px;font-size:12px;flex-shrink:0;">
                     ${escapeHtml(FUND_CATEGORY_LABELS[f.category] || f.category)}
                   </span>`
             }
@@ -85,27 +93,31 @@ export function renderAccountsTab(container) {
           ${
             isAuto
               ? `<div class="quote-meta num">
-                  <span>持仓 ${Number(f.shares)} ${f.category === "fund" ? "份" : "股"}</span>
+                  <span>持仓 ${masked ? "••••" : decimal(f.shares_micros)} ${f.category === "fund" ? "份" : "股"}</span>
                   ${
-                    nav > 0
+                    nav > 0 && !masked
                       ? `<span>${f.category === "fund" ? "净值" : "现价"} ${nav.toFixed(
-                          f.category === "fund" ? 4 : 2
+                          4
                         )}</span>`
                       : ""
                   }
                   ${
-                    nav > 0
+                    nav > 0 && !masked && !f.investment_since
                       ? `<span class="quote-pct-chip ${pctCls}">${
                           chgPct > 0 ? "+" : ""
                         }${chgPct.toFixed(2)}%</span>`
                       : ""
                   }
-                  ${srcLabel ? `<span>${escapeHtml(srcLabel)}</span>` : ""}
+                  ${srcLabel ? `<span>${escapeHtml(srcLabel)} · ${escapeHtml(f.price_day || f.quote_updated_at?.slice(0, 10) || "日期未知")}</span>` : ""}
                 </div>`
               : `<div class="account-sub num">更新于 ${escapeHtml(
                   (f.updated_at || "").slice(0, 16)
                 )}</div>`
           }
+          ${!hasPnl ? f.ledger_since
+            ? `<div class="ledger-origin">${escapeHtml(f.ledger_since)} 起 · 期初 ${formatMoney(f.opening_cents, { masked })}</div>`
+            : `<button type="button" class="text-action ledger-enable" data-enable-ledger="${f.id}">开启流水</button>` :
+            `<button type="button" class="text-action ledger-enable" data-invest="${f.id}">${f.investment_since ? "交易与收益" : "核对投资期初"}</button>`}
         </div>
         <div class="account-right">
           <div>
@@ -115,16 +127,18 @@ export function renderAccountsTab(container) {
             ${
               hasPnl
                 ? `<div class="account-pnl num ${pnlClass(f.daily_pnl_cents)}">
-                    当日 ${formatMoney(f.daily_pnl_cents, { masked, showSign: true })}
+                    ${!f.investment_since && !f.daily_pnl_cents ? f.value_change_cents != null ?
+                      "市值变化 " + formatMoney(f.value_change_cents,{masked,showSign:true}) : "仅记录市值"
+                      : f.pnl_pending && !f.daily_pnl_cents ? "当日待更新" : (f.investment_since ? "今日已记 " : "手工填报 ") + formatMoney(f.daily_pnl_cents, { masked, showSign: true })}
                   </div>`
-                : `<div class="account-pnl text-subtle">现金类账户</div>`
+                : `<div class="account-pnl text-subtle">${f.ledger_since ? "流水账户" : "盘点账户"}</div>`
             }
           </div>
-          <div style="display:flex;gap:2px;">
+          <div class="account-actions" style="display:flex;gap:8px;">
             <button type="button" class="btn btn-ghost btn-sm" data-edit-fund="${
               f.id
-            }" title="修改余额与名称">${icons.edit}</button>
-            <button type="button" class="btn btn-danger-ghost btn-sm" data-del-fund="${
+            }" title="${f.ledger_since ? "修改账户名称" : "修改余额与名称"}">${icons.edit}</button>
+            <button type="button" ${f.ledger_since || f.investment_since ? "hidden" : ""} class="btn btn-danger-ghost btn-sm" data-del-fund="${
               f.id
             }" title="删除账户">${icons.trash}</button>
           </div>
@@ -194,8 +208,8 @@ export function renderAccountsTab(container) {
                   <span class="num" style="display:inline-flex;align-items:center;gap:10px;">
                     <span style="color:var(--ink);">${formatMoney(sumBal, { masked })}</span>
                     ${
-                      g.hasPnl
-                        ? `<span class="${pnlClass(sumPnl)}" style="font-size:11.5px;">${formatMoney(
+                      g.hasPnl && g.items.some(f=>f.investment_since || f.daily_pnl_cents)
+                        ? `<span class="${pnlClass(sumPnl)}" style="font-size:12px;">${formatMoney(
                             sumPnl,
                             { masked, showSign: true }
                           )}</span>`
@@ -234,25 +248,22 @@ export function renderAccountsTab(container) {
       <div class="card card-compact">
         <div class="text-muted" style="font-size:12px;">资金与理财总额</div>
         <div class="metric-big num">${formatMoney(metrics.totalFundsCents, { masked })}</div>
-        <div class="text-subtle num" style="font-size:11.5px;margin-top:4px;">共 ${
+        <div class="text-subtle num" style="font-size:12px;margin-top:4px;">共 ${
           fundAccounts.length
-        } 个资金账户</div>
+        } 个资金账户${metrics.creditSurplusCents ? " · 含溢缴款 " + formatMoney(metrics.creditSurplusCents, { masked }) : ""}</div>
       </div>
       <div class="card card-compact">
-        <div class="text-muted" style="font-size:12px;">投资持仓（股票 + 基金）</div>
+        <div class="text-muted" style="font-size:12px;">投资账户（含证券现金）</div>
         <div class="metric-big num">${formatMoney(investTotalCents, { masked })}</div>
-        <div class="text-subtle num" style="font-size:11.5px;margin-top:4px;">占总资金 ${investRatioPct}% · 自动行情 ${syncableCount} 只</div>
+        <div class="text-subtle num" style="font-size:12px;margin-top:4px;">占总资金 ${investRatioPct}% · 自动行情 ${syncableCount} 只</div>
       </div>
       <div class="card card-compact">
-        <div class="text-muted" style="font-size:12px;">当日投资盈亏</div>
-        <div class="metric-big num ${pnlClass(metrics.dailyInvestmentPnlCents)}">${formatMoney(
-          metrics.dailyInvestmentPnlCents,
-          { masked, showSign: true }
-        )}</div>
-        <div class="text-subtle num" style="font-size:11.5px;margin-top:4px;">股票 ${formatMoney(
-          metrics.stockDailyPnlCents,
-          { masked, showSign: true }
-        )} · 基金 ${formatMoney(metrics.fundDailyPnlCents, { masked, showSign: true })}</div>
+        <div class="text-muted" style="font-size:12px;">${metrics.dailyInvestmentCount ? "今日已记录投资盈亏" : "今日市值变化"}</div>
+        <div class="metric-big num">${metrics.dailyInvestmentCount ? formatMoney(metrics.dailyInvestmentPnlCents,{masked,showSign:true}) :
+          metrics.referenceCount ? formatMoney(metrics.referenceChangeCents,{masked,showSign:true}) : "—"}</div>
+        <div class="text-subtle" style="font-size:12px;margin-top:4px;">${metrics.dailyInvestmentCount ?
+          "已记录 "+metrics.dailyInvestmentCount+" 项"+(metrics.staleInvestmentCount ? " · "+metrics.staleInvestmentCount+" 项待核对" : "") :
+          metrics.referenceCount ? "没有完整成本，不计为收益" : "等待持仓或当日价格"}</div>
       </div>
       <div class="card card-compact">
         <div class="text-muted" style="font-size:12px;display:flex;justify-content:space-between;">
@@ -273,6 +284,8 @@ export function renderAccountsTab(container) {
       </div>
     </section>
 
+    <section class="card investment-card" id="investments"></section>
+
     <div class="grid-2 card-fill-grid" style="align-items:stretch;">
       <!-- 左栏：理财与资金账户 -->
       <section class="card" style="display:flex;flex-direction:column;">
@@ -292,18 +305,18 @@ export function renderAccountsTab(container) {
           <div class="filter-group">
             <button type="button" class="btn ${
               catFilter === "all" ? "btn-primary" : "btn-secondary"
-            } btn-sm" data-acc-cat="all">全部 (${fundAccounts.length})</button>
+            } btn-sm" data-acc-cat="all" aria-pressed="${catFilter === "all"}">全部 (${fundAccounts.length})</button>
             <button type="button" class="btn ${
               catFilter === "stock" ? "btn-primary" : "btn-secondary"
-            } btn-sm" data-acc-cat="stock">股票/ETF (${stockCount})</button>
+            } btn-sm" data-acc-cat="stock" aria-pressed="${catFilter === "stock"}">股票/ETF (${stockCount})</button>
             <button type="button" class="btn ${
               catFilter === "fund" ? "btn-primary" : "btn-secondary"
-            } btn-sm" data-acc-cat="fund">公募基金 (${fundCount})</button>
+            } btn-sm" data-acc-cat="fund" aria-pressed="${catFilter === "fund"}">公募基金 (${fundCount})</button>
             <button type="button" class="btn ${
               catFilter === "cash" ? "btn-primary" : "btn-secondary"
-            } btn-sm" data-acc-cat="cash">现金/储蓄 (${cashCount})</button>
+            } btn-sm" data-acc-cat="cash" aria-pressed="${catFilter === "cash"}">现金/储蓄 (${cashCount})</button>
           </div>
-          <input type="search" id="acc-fund-search" data-search-input class="input input-sm" style="width:146px;" value="${escapeHtml(
+          <input type="search" id="acc-fund-search" aria-label="搜索账户名称或代码" data-search-input class="input input-sm" style="width:146px;" value="${escapeHtml(
             state.accountsFundSearch || ""
           )}" placeholder="搜名称/代码 (/)" />
         </div>
@@ -319,7 +332,7 @@ export function renderAccountsTab(container) {
                     ? `小计 <strong style="color:var(--ink-secondary);">${formatMoney(flatSumBal, {
                         masked,
                       })}</strong>${
-                        flatHasPnl
+                        flatHasPnl && flatSortedFunds.some(f=>f.investment_since || f.daily_pnl_cents)
                           ? ` · 当日 <strong class="${pnlClass(flatSumPnl)}">${formatMoney(
                               flatSumPnl,
                               { masked, showSign: true }
@@ -362,7 +375,7 @@ export function renderAccountsTab(container) {
         <div style="font-size:12px;font-weight:600;color:var(--muted);margin-bottom:4px;">
           信用卡（填授权额度与云闪付剩余额度，自动计算欠款）
         </div>
-        <div class="text-subtle" style="font-size:11.5px;margin-bottom:8px;">
+        <div class="text-subtle" style="font-size:12px;margin-bottom:8px;">
           提示：若同一家银行多张卡共享额度，建议合并录一条或只录主卡，避免重复计算欠款。
         </div>
         ${
@@ -393,6 +406,7 @@ export function renderAccountsTab(container) {
                                 : ""
                             }
                           </div>
+                          ${creditLedger(c)}
                           <div class="account-sub num">
                             授信 ${formatMoney(c.credit_limit_cents, { masked })}
                             · 剩余额度 <strong style="font-weight:500;color:var(--ink-secondary);">${formatMoney(
@@ -421,11 +435,11 @@ export function renderAccountsTab(container) {
                             }">${formatMoney(c.current_debt_cents, { masked })}</div>
                             <div class="account-pnl text-subtle">当前欠款</div>
                           </div>
-                          <div style="display:flex;gap:2px;">
+                          <div class="account-actions" style="display:flex;gap:8px;">
                             <button type="button" class="btn btn-ghost btn-sm" data-edit-credit="${
                               c.id
                             }" title="修改剩余额度或授信">${icons.edit}</button>
-                            <button type="button" class="btn btn-danger-ghost btn-sm" data-del-credit="${
+                            <button type="button" ${c.ledger_since ? "hidden" : ""} class="btn btn-danger-ghost btn-sm" data-del-credit="${
                               c.id
                             }" title="删除卡片">${icons.trash}</button>
                           </div>
@@ -448,10 +462,11 @@ export function renderAccountsTab(container) {
                 <div class="account-main">
                   <div class="account-name">
                     <span>${escapeHtml(c.bank_or_platform)}</span>
-                    <span class="pill pill-neutral" style="padding:1px 8px;font-size:11px;">
+                    <span class="pill pill-neutral" style="padding:1px 8px;font-size:12px;">
                       ${escapeHtml(CREDIT_CATEGORY_LABELS[c.category] || c.category)}
                     </span>
                   </div>
+                  ${creditLedger(c)}
                   ${
                     c.card_alias && c.card_alias !== c.bank_or_platform
                       ? `<div class="account-sub">${escapeHtml(c.card_alias)}</div>`
@@ -465,11 +480,11 @@ export function renderAccountsTab(container) {
                     }">${formatMoney(c.current_debt_cents, { masked })}</div>
                     <div class="account-pnl text-subtle">当前欠款</div>
                   </div>
-                  <div style="display:flex;gap:2px;">
+                  <div class="account-actions" style="display:flex;gap:8px;">
                     <button type="button" class="btn btn-ghost btn-sm" data-edit-credit="${
                       c.id
                     }" title="编辑欠款">${icons.edit}</button>
-                    <button type="button" class="btn btn-danger-ghost btn-sm" data-del-credit="${
+                    <button type="button" ${c.ledger_since ? "hidden" : ""} class="btn btn-danger-ghost btn-sm" data-del-credit="${
                       c.id
                     }" title="删除">${icons.trash}</button>
                   </div>
@@ -483,6 +498,16 @@ export function renderAccountsTab(container) {
     </div>
   `;
 
+  const investments = container.querySelector("#investments");
+  mountInvestments(investments);
+  container.querySelectorAll("[data-invest]").forEach(btn => btn.onclick = () => {
+    state.investmentId = Number(btn.dataset.invest);
+    state.investmentDay = btn.dataset.jumpDay || "";
+    delete btn.dataset.jumpDay;
+    mountInvestments(investments);
+    investments.scrollIntoView({block:"start"});
+    investments.querySelector("select").focus({preventScroll:true});
+  });
   const syncMarketBtn = container.querySelector("#btn-sync-market");
   if (syncMarketBtn) {
     bindSafeClick(syncMarketBtn, async () => {
@@ -490,15 +515,15 @@ export function renderAccountsTab(container) {
       try {
         const res = await apiFetch("/api/market/sync", {
           method: "POST",
-          body: { force: true },
+          body: { force: true, revisions: Object.fromEntries(fundAccounts.map(f => [f.id, f.revision])) },
         });
         if (res.failed > 0) {
           showToast(
-            `已同步 ${res.synced}/${res.total} 只持仓，${res.failed} 只暂未获取到行情`,
+            `已同步 ${res.synced}/${res.total} 只持仓，${res.failed} 只未更新 · ${res.items.find(i => i.status === "failed")?.reason || "请核对"}`,
             res.synced === 0
           );
         } else {
-          showToast(`已同步 ${res.synced} 只持仓最新行情与当日盈亏`);
+          showToast(`已同步 ${res.synced} 只持仓行情`);
         }
         await appActions.refreshDashboard();
       } catch (err) {
@@ -525,6 +550,7 @@ export function renderAccountsTab(container) {
       if (!state.collapsedAccountGroups) state.collapsedAccountGroups = {};
       state.collapsedAccountGroups[key] = !state.collapsedAccountGroups[key];
       renderAccountsTab(container);
+      container.querySelector('[data-toggle-group="' + CSS.escape(key) + '"]')?.focus({ preventScroll: true });
     });
   });
 
@@ -532,6 +558,7 @@ export function renderAccountsTab(container) {
     btn.addEventListener("click", () => {
       state.accountCategoryFilter = btn.getAttribute("data-acc-cat") || "all";
       renderAccountsTab(container);
+      container.querySelector('[data-acc-cat][aria-pressed="true"]')?.focus({ preventScroll: true });
     });
   });
 
@@ -541,6 +568,32 @@ export function renderAccountsTab(container) {
 
   container.querySelector("#btn-add-fund").addEventListener("click", () => {
     openFundModal();
+  });
+  container.querySelectorAll("[data-enable-ledger], [data-enable-credit]").forEach(btn => {
+    bindSafeClick(btn, async () => {
+      if (masked) return showToast("请先显示金额，核对期初余额", true);
+      const credit = creditAccounts.find(c => c.id === Number(btn.dataset.enableCredit));
+      const fund = fundAccounts.find(f => f.id === Number(btn.dataset.enableLedger));
+      const opening = credit ? credit.current_debt_cents : fund.balance_cents;
+      const since = state.dashboard.today;
+      const ok = await confirmDialog({
+        title: "为「" + (credit ? accountName(credit) : fund.name) + "」开启流水？",
+        message: `${since} 生效，期初${credit ? "欠款" : "余额"} ${formatMoney(opening)}。请先核对金额。开启后通过记账或盘点差异调整，不能直接覆盖金额或删除账户。已有记录与往日补记不会重复扣款。`,
+        confirmText: "确认期初并开启", danger: false,
+      });
+      if (!ok) return;
+      try {
+        await apiFetch("/api/cash-ledger", { method: "POST", body: {
+          ...(credit ? { credit_id: credit.id, credit_revision: credit.revision } : { fund_id: fund.id, fund_revision: fund.revision }),
+          ledger_since: since, opening_yuan: centsToInputYuan(opening),
+        } });
+        showToast("已开启流水，记一笔时可选择这个账户");
+        await appActions.refreshDashboard();
+      } catch (err) {
+        showToast(err.message, true);
+        if (err.status === 409) await appActions.refreshDashboard();
+      }
+    });
   });
   container.querySelectorAll("[data-edit-fund]").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -559,16 +612,11 @@ export function renderAccountsTab(container) {
         confirmText: "确认删除",
       });
       if (!ok) return;
-      const prevFunds = state.dashboard.fundAccounts;
-      state.dashboard.fundAccounts = prevFunds.filter((x) => String(x.id) !== String(id));
-      renderAccountsTab(container);
-      showToast("资金账户已删除");
       try {
-        await apiFetch(`/api/fund-accounts?id=${id}`, { method: "DELETE" });
+        await apiFetch(`/api/fund-accounts?id=${id}&revision=${acc.revision}`, { method: "DELETE" });
+        showToast("资金账户已删除");
         await appActions.refreshDashboard();
       } catch (err) {
-        state.dashboard.fundAccounts = prevFunds;
-        renderAccountsTab(container);
         showToast(err.message, true);
       }
     });
@@ -594,16 +642,11 @@ export function renderAccountsTab(container) {
         confirmText: "确认删除",
       });
       if (!ok) return;
-      const prevCredits = state.dashboard.creditAccounts;
-      state.dashboard.creditAccounts = prevCredits.filter((x) => String(x.id) !== String(id));
-      renderAccountsTab(container);
-      showToast("信用账户已删除");
       try {
-        await apiFetch(`/api/credit-accounts?id=${id}`, { method: "DELETE" });
+        await apiFetch(`/api/credit-accounts?id=${id}&revision=${acc.revision}`, { method: "DELETE" });
+        showToast("信用账户已删除");
         await appActions.refreshDashboard();
       } catch (err) {
-        state.dashboard.creditAccounts = prevCredits;
-        renderAccountsTab(container);
         showToast(err.message, true);
       }
     });

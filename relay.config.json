@@ -1,0 +1,73 @@
+{
+  "project": "personal-wealth-main",
+  "model": "gpt-6.3-astra",
+  "effort": "xhigh",
+  "warningRounds": 50,
+  "warningTokens": 150000,
+  "maxAttemptsPerStage": 3,
+  "checks": [
+    "npm test",
+    "npm --prefix desktop run test:ui",
+    "node --check desktop/main.mjs",
+    "node --check desktop/preload.cjs",
+    "node --check mobile/capacitor.config.js",
+    "node --check public/sw.js",
+    "node --check public/js/local-entry-parser.js",
+    "git -c core.autocrlf=false diff --check -- public desktop mobile server tests scripts docs design-system package.json .gitignore README.md relay.config.json HANDOFF.md"
+  ],
+  "stages": [
+    {
+      "title": "独立中文记账解析器",
+      "prompt": "仅在 main 继续。先读 docs/MAIN-PARALLEL.md 的接口、分工和安全边界，保留前轮改动。禁止跨树操作、重复派发、提交推送、发布部署、访问 data/、.env、真实密钥、账单、日常配置或云端。仅用已有依赖、合成数据、tests/isolated-env.mjs、内存 SQLite 和隔离模拟。交付无外部依赖的 public/js/local-entry-parser.js 和 tests/local-entry-parser.test.mjs。按约定实现单笔收入支出、人民币元角分、常用中文金额和相对日期，金额必须精确到整数分。对多笔、歧义、不合法金额与日期安全返回问题码。用合成语句覆盖边界、歧义和确定性。不接业务界面，不写账，不做分类规则或 CSV、Excel 导入。按约定更新 docs/MAIN-PARALLEL.md 的交付记录与状态，区分模拟、实测、待集成及环境缺口。执行本阶段所有 checks 并更新根交接。"
+    },
+    {
+      "title": "PWA 安装与静态缓存",
+      "prompt": "仅在 main 继续。先读 docs/MAIN-PARALLEL.md 的接口、分工和安全边界，保留前轮改动。禁止跨树操作、重复派发、提交推送、发布部署、访问 data/、.env、真实密钥、账单、日常配置或云端。仅用已有依赖、合成数据、tests/isolated-env.mjs、内存 SQLite 和隔离模拟。完善 public/sw.js、manifest 与安装适配。兼容无构建启动，限定静态缓存范围，覆盖版本更新、离线静态回退和清理，保留其他来源或其他应用缓存。通过隔离用例证明敏感响应不入缓存，给 cownose 的本地账单解析器、Excel 静态资源和构建产物明确扩展方法。不要引入账本离线读写、草稿或同步。按约定更新 docs/MAIN-PARALLEL.md 的交付记录与状态，区分模拟、实测、待集成及环境缺口。执行本阶段所有 checks 并更新根交接。"
+    },
+    {
+      "title": "Electron 原生能力与隔离验收",
+      "prompt": "仅在 main 继续。先读 docs/MAIN-PARALLEL.md 的接口、分工和安全边界，保留前轮改动。禁止跨树操作、重复派发、提交推送、发布部署、访问 data/、.env、真实密钥、账单、日常配置或云端。仅用已有依赖、合成数据、tests/isolated-env.mjs、内存 SQLite 和隔离模拟。在 desktop 和 public/js/platform/native.js 落实约定的能力检测、事件、可选安全调用，完善本地与远端边界、快捷操作、提醒及受限文件交互。保持现有菜单、连接协议、可信来源及浏览器回退。禁止通用文件系统暴露。扩充现有隐藏窗口与模拟桥测试，验证权限拒绝、取消和无桥接降级。只做本地构建前置检查，不运行已配置的客户端。按约定更新 docs/MAIN-PARALLEL.md 的交付记录与状态，区分模拟、实测、待集成及环境缺口。执行本阶段所有 checks 并更新根交接。",
+      "checks": [
+        "npm test",
+        "npm --prefix desktop run test:ui",
+        "node --check desktop/main.mjs",
+        "node --check desktop/preload.cjs",
+        "node --check mobile/capacitor.config.js",
+        "node --check public/sw.js",
+        "node --check public/js/local-entry-parser.js",
+        "git -c core.autocrlf=false diff --check -- public desktop mobile server tests scripts docs design-system package.json .gitignore README.md relay.config.json HANDOFF.md",
+        "node --check public/js/platform/native.js"
+      ]
+    },
+    {
+      "title": "Android 原生适配与本地构建检查",
+      "prompt": "仅在 main 继续。先读 docs/MAIN-PARALLEL.md 的接口、分工和安全边界，保留前轮改动。禁止跨树操作、重复派发、提交推送、发布部署、访问 data/、.env、真实密钥、账单、日常配置或云端。仅用已有依赖、合成数据、tests/isolated-env.mjs、内存 SQLite 和隔离模拟。在 mobile 和现有平台适配器完善 Capacitor 的返回键、安全区、快捷操作、提醒和文件交互，严格隔离服务地址与本地能力。优先实际实现可接入的适配层，补充模拟测试。只用已安装的离线工具和临时目录做构建自检，不下载 SDK、不读取签名材料、不覆盖已有制品、不安装到设备。如缺环境，明确缺口和后续验证方法，不将未实现能力标为支持。按约定更新 docs/MAIN-PARALLEL.md 的交付记录与状态，区分模拟、实测、待集成及环境缺口。执行本阶段所有 checks 并更新根交接。",
+      "checks": [
+        "npm test",
+        "npm --prefix desktop run test:ui",
+        "node --check desktop/main.mjs",
+        "node --check desktop/preload.cjs",
+        "node --check mobile/capacitor.config.js",
+        "node --check public/sw.js",
+        "node --check public/js/local-entry-parser.js",
+        "git -c core.autocrlf=false diff --check -- public desktop mobile server tests scripts docs design-system package.json .gitignore README.md relay.config.json HANDOFF.md",
+        "node --check public/js/platform/native.js"
+      ]
+    },
+    {
+      "title": "平台测试基础设施与对接验收",
+      "prompt": "仅在 main 继续。先读 docs/MAIN-PARALLEL.md 的接口、分工和安全边界，保留前轮改动。禁止跨树操作、重复派发、提交推送、发布部署、访问 data/、.env、真实密钥、账单、日常配置或云端。仅用已有依赖、合成数据、tests/isolated-env.mjs、内存 SQLite 和隔离模拟。统一前四阶段的隔离平台测试入口、依赖检查和复验说明。运行全部检查，核对旧界面基线和新增能力。有条件时用临时目录做离线构建自检。补齐 docs/MAIN-PARALLEL.md 的接入路径、版本、差异清单、合成示例、缺口和验收状态。仅验收 main 交付，不进入 cownose，不做业务集成、版本变更、合并或发布。本阶段完成后自动结束。按约定更新 docs/MAIN-PARALLEL.md 的交付记录与状态，区分模拟、实测、待集成及环境缺口。执行本阶段所有 checks 并更新根交接。",
+      "checks": [
+        "npm test",
+        "npm --prefix desktop run test:ui",
+        "node --check desktop/main.mjs",
+        "node --check desktop/preload.cjs",
+        "node --check mobile/capacitor.config.js",
+        "node --check public/sw.js",
+        "node --check public/js/local-entry-parser.js",
+        "git -c core.autocrlf=false diff --check -- public desktop mobile server tests scripts docs design-system package.json .gitignore README.md relay.config.json HANDOFF.md",
+        "node --check public/js/platform/native.js"
+      ]
+    }
+  ]
+}

@@ -1,5 +1,7 @@
+import { fixed, valuation } from "../public/js/position.js";
+import { applyQuote } from "./investments.mjs";
 import { getDb } from "./db.mjs";
-import { getNowTimestampString } from "./money.mjs";
+import { getNowTimestampString, getLocalDateString } from "./money.mjs";
 
 /**
  * 零外部依赖多源行情引擎（Node 22 原生 fetch + GB18030 解码）：
@@ -36,6 +38,9 @@ export function resetMarketStateForTesting() {
 }
 
 function getFetch() {
+  if (!customFetchImpl && (process.env.NODE_TEST_CONTEXT || process.env.LEDGER_ISOLATED === "1")) {
+    throw new Error("隔离验证只允许使用模拟行情");
+  }
   return customFetchImpl || globalThis.fetch;
 }
 
@@ -188,9 +193,12 @@ async function fetchStocksFromTencent(items) {
       prevClose: Number.isFinite(prevClose) && prevClose > 0 ? prevClose : price,
       changeAmt: Number.isFinite(changeAmt) ? changeAmt : price - (prevClose || price),
       changePct: Number.isFinite(changePct) ? changePct : 0,
+      hasComparison: Number.isFinite(prevClose) && prevClose > 0,
       source: "tencent",
       sourceLabel: "腾讯财经",
-      quoteTime: getNowTimestampString(),
+      quoteTime: /^\d{14}$/.test(vals[30] || "")
+        ? vals[30].replace(/^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})$/, "$1-$2-$3 $4:$5:$6")
+        : "",
       isStale,
       staleReason: isOldBj
         ? "北交所老号段已迁至 920xxx，请更新为现行代码"
@@ -243,10 +251,11 @@ async function fetchStocksFromSina(items) {
       prevClose: validPrev,
       changeAmt,
       changePct,
+      hasComparison: Number.isFinite(prevClose) && prevClose > 0,
       source: "sina",
       sourceLabel: "新浪财经(备)",
       quoteTime:
-        vals[30] && vals[31] ? `${vals[30]} ${vals[31]}` : getNowTimestampString(),
+        vals[30] && vals[31] ? `${vals[30]} ${vals[31]}` : (vals[30] || ""),
       isStale,
       staleReason: isOldBj
         ? "北交所老号段已迁至 920xxx，请更新为现行代码"
@@ -260,7 +269,7 @@ async function fetchStocksFromSina(items) {
 
 async function fetchStocksFromEastmoney(items) {
   const secids = items.map((it) => `${it.market === "sh" ? 1 : 0}.${it.code}`);
-  const url = `https://push2delay.eastmoney.com/api/qt/ulist.np/get?fltt=2&invt=2&fields=f12,f13,f14,f2,f3,f4,f6,f18&secids=${secids.join(",")}`;
+  const url = `https://push2delay.eastmoney.com/api/qt/ulist.np/get?fltt=2&invt=2&fields=f12,f13,f14,f2,f3,f4,f6,f18,f124&secids=${secids.join(",")}`;
   const text = await fetchTextWithTimeout(url, {
     encoding: "utf-8",
     headers: { Referer: "https://quote.eastmoney.com/" },
@@ -296,9 +305,10 @@ async function fetchStocksFromEastmoney(items) {
       prevClose: validPrev,
       changeAmt,
       changePct,
+      hasComparison: Number.isFinite(prevClose) && prevClose > 0,
       source: "eastmoney",
       sourceLabel: "东方财富(备)",
-      quoteTime: getNowTimestampString(),
+      quoteTime: Number(row.f124) > 0 ? getNowTimestampString(new Date(Number(row.f124) * 1000)) : "",
       isStale,
       staleReason: isOldBj
         ? "北交所老号段已迁至 920xxx，请更新为现行代码"
@@ -382,8 +392,10 @@ async function fetchFundFromFundgz(code) {
     changeAmt,
     changePct,
     source: "fundgz",
+    estimated: hasEstimate,
+    hasComparison: hasEstimate && dwjz > 0,
     sourceLabel: hasEstimate ? "天天基金估值" : "天天基金净值",
-    quoteTime: String(data.gztime || data.jzrq || getNowTimestampString()),
+    quoteTime: String((hasEstimate ? data.gztime : data.jzrq) || ""),
     isStale: false,
     staleReason: "",
   };
@@ -410,7 +422,7 @@ async function fetchFundFromPingzhongdata(code) {
       : validPrev > 0
       ? Number(((changeAmt / validPrev) * 100).toFixed(2))
       : 0;
-  const dt = latest?.x ? new Date(Number(latest.x)).toISOString().slice(0, 10) : getNowTimestampString();
+  const dt = latest?.x ? getLocalDateString(new Date(Number(latest.x))) : "";
 
   return {
     prefixed: `fund:${code}`,
@@ -420,6 +432,7 @@ async function fetchFundFromPingzhongdata(code) {
     prevClose: validPrev,
     changeAmt,
     changePct,
+    hasComparison: trend.length >= 2 && Number.isFinite(prevClose) && prevClose > 0,
     source: "pingzhongdata",
     sourceLabel: "天天基金净值(备)",
     quoteTime: dt,
@@ -456,9 +469,10 @@ async function fetchFundFromSina(code) {
     prevClose: validPrev,
     changeAmt,
     changePct,
+    hasComparison: Number.isFinite(prevClose) && prevClose > 0,
     source: "sina_fund",
     sourceLabel: "新浪基金(备)",
-    quoteTime: vals[4] || getNowTimestampString(),
+    quoteTime: vals[4] || "",
     isStale: false,
     staleReason: "",
   };
@@ -539,27 +553,10 @@ export async function lookupMarketQuote(category, rawCode, { skipCache = false }
 }
 
 export function computeHoldingValuation(shares, quote) {
-  const qty = Number(shares);
-  if (!Number.isFinite(qty) || qty <= 0) {
-    return {
-      balanceCents: 0,
-      dailyPnlCents: 0,
-      navMicros: Math.round((quote.price || 0) * 10000),
-      changePct: Number(quote.changePct || 0),
-    };
-  }
-  const balanceCents = Math.round(qty * quote.price * 100);
-  const dailyPnlCents =
-    quote.prevClose > 0 ? Math.round(qty * (quote.price - quote.prevClose) * 100) : 0;
-  return {
-    balanceCents,
-    dailyPnlCents,
-    navMicros: Math.round(quote.price * 10000),
-    changePct: Number(quote.changePct || 0),
-  };
+  return valuation(fixed(shares), quote);
 }
 
-export async function syncUserMarketAccounts(userId, { skipCache = false } = {}) {
+export async function syncUserMarketAccounts(userId, { skipCache = false, revisions } = {}) {
   const db = await getDb();
   const rows = await db.all(
     `SELECT * FROM fund_accounts
@@ -606,100 +603,23 @@ export async function syncUserMarketAccounts(userId, { skipCache = false } = {})
     validFundCodes.length > 0 ? fetchFundQuotes(validFundCodes, { skipCache }) : new Map(),
   ]);
 
-  const now = getNowTimestampString();
-  const updates = [];
   const items = [...failedItems];
-
-  for (const r of stockRows) {
-    const norm = stockNorms.get(r.id);
-    if (!norm) continue;
-    const quote = stockQuotes.get(norm.prefixed);
-    if (!quote) {
-      items.push({ id: r.id, name: r.name, ticker: r.ticker, status: "failed", reason: "全部行情源暂不可用" });
-      continue;
+  for (const r of rows) {
+    const key = stockNorms.get(r.id)?.prefixed ?? fundNorms.get(r.id);
+    if (!key) continue;
+    const quote = (r.category === "stock" ? stockQuotes : fundQuotes).get(key);
+    const item = { id: r.id, name: r.name, ticker: key };
+    try {
+      if (revisions && revisions[r.id] !== r.revision) throw new Error("持仓版本已变更，请刷新后核对");
+      if (!quote) throw new Error("行情源暂不可用");
+      if (quote.isStale && quote.staleReason.includes("920xxx")) throw new Error(quote.staleReason);
+      const val = await applyQuote(db, r, quote);
+      items.push({ ...item, ...val, quoteName: quote.name, price: quote.price,
+        source: quote.source, sourceLabel: quote.sourceLabel, quoteTime: quote.quoteTime,
+        status: "synced", warning: quote.staleReason || "" });
+    } catch (err) {
+      items.push({ ...item, status: "failed", reason: err.message });
     }
-    if (quote.isStale && quote.staleReason.includes("920xxx")) {
-      items.push({ id: r.id, name: r.name, ticker: r.ticker, status: "failed", reason: quote.staleReason });
-      continue;
-    }
-    const val = computeHoldingValuation(r.shares, quote);
-    updates.push({
-      sql: `UPDATE fund_accounts
-            SET balance_cents = ?, daily_pnl_cents = ?, quote_nav_micros = ?, quote_change_pct = ?,
-                quote_source = ?, quote_updated_at = ?, updated_at = ?
-            WHERE id = ? AND user_id = ?`,
-      params: [
-        val.balanceCents,
-        val.dailyPnlCents,
-        val.navMicros,
-        val.changePct,
-        quote.source,
-        quote.quoteTime,
-        now,
-        r.id,
-        userId,
-      ],
-    });
-    items.push({
-      id: r.id,
-      name: r.name,
-      ticker: norm.prefixed,
-      quoteName: quote.name,
-      price: quote.price,
-      changePct: val.changePct,
-      balanceCents: val.balanceCents,
-      dailyPnlCents: val.dailyPnlCents,
-      source: quote.source,
-      sourceLabel: quote.sourceLabel,
-      status: "synced",
-      warning: quote.staleReason || "",
-    });
-  }
-
-  for (const r of fundRows) {
-    const code = fundNorms.get(r.id);
-    if (!code) continue;
-    const quote = fundQuotes.get(code);
-    if (!quote) {
-      items.push({ id: r.id, name: r.name, ticker: r.ticker, status: "failed", reason: "全部净值源暂不可用" });
-      continue;
-    }
-    const val = computeHoldingValuation(r.shares, quote);
-    updates.push({
-      sql: `UPDATE fund_accounts
-            SET balance_cents = ?, daily_pnl_cents = ?, quote_nav_micros = ?, quote_change_pct = ?,
-                quote_source = ?, quote_updated_at = ?, updated_at = ?
-            WHERE id = ? AND user_id = ?`,
-      params: [
-        val.balanceCents,
-        val.dailyPnlCents,
-        val.navMicros,
-        val.changePct,
-        quote.source,
-        quote.quoteTime,
-        now,
-        r.id,
-        userId,
-      ],
-    });
-    items.push({
-      id: r.id,
-      name: r.name,
-      ticker: code,
-      quoteName: quote.name,
-      price: quote.price,
-      changePct: val.changePct,
-      balanceCents: val.balanceCents,
-      dailyPnlCents: val.dailyPnlCents,
-      source: quote.source,
-      sourceLabel: quote.sourceLabel,
-      status: "synced",
-      warning: "",
-    });
-  }
-
-  if (updates.length > 0) {
-    await db.batch(updates);
   }
 
   const synced = items.filter((i) => i.status === "synced").length;

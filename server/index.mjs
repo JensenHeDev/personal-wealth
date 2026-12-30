@@ -81,15 +81,18 @@ if (isMain) {
   const server = createAppServer();
 
   // 本地或 Docker 常驻模式下：每晚北京时间 23:50 自动兜底生成全部用户当日快照
-  let lastAutoDate = "";
+  let lastAutoDate = "", running = false;
   const timer = setInterval(async () => {
     try {
       const nowStr = getNowTimestampString();
       const datePart = nowStr.slice(0, 10);
       const hhmm = nowStr.slice(11, 16);
-      if (hhmm === "23:50" && lastAutoDate !== datePart) {
-        lastAutoDate = datePart;
-        await runAutoDailySnapshots(datePart);
+      if (hhmm >= "23:50" && !running && lastAutoDate !== datePart) {
+        running = true;
+        try {
+          const result = await runAutoDailySnapshots(datePart);
+          if (!result.failed) lastAutoDate = datePart;
+        } finally { running = false; }
       }
     } catch (err) {
       console.error("自动快照任务异常:", err);

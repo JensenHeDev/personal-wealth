@@ -1,11 +1,13 @@
 {
   "name": "personal-ledger-mobile",
-  "version": "2.0.0",
+  "version": "3.0.0",
+  "license": "MIT",
   "private": true,
-  "description": "Personal Ledger 个人资产管理仪表盘（Android Capacitor 客户端）",
+  "description": "Personal Ledger 账本服务连接页（Android Capacitor 客户端）",
   "scripts": {
-    "add:android": "npx cap add android",
-    "sync": "npx cap sync android"
+    "add:android": "cap add android && node prepare-android.mjs",
+    "sync": "cap sync android && node prepare-android.mjs",
+    "check:build": "node check-build.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^7.2.0",

@@ -2,7 +2,8 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from "electron";
+import { app, BrowserWindow, dialog, Menu, nativeTheme, Notification, shell } from "electron";
+import { attachConnection, attachLedger, webUrl } from "./native.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -11,12 +12,16 @@ if (!gotLock) {
   app.quit();
   process.exit(0);
 }
+if (process.platform === "win32") app.setAppUserModelId("com.personalledger.desktop");
 
 let mainWindow = null;
 let connectWindow = null;
 let localServer = null;
 let localPort = null;
 let autoSnapshotTimer = null;
+let dispatchMenu;
+let localReady;
+let targetVersion = 0;
 
 function getConfigPath() {
   return path.join(app.getPath("userData"), "desktop-config.json");
@@ -84,8 +89,9 @@ async function ensureLocalServer(cfg) {
   });
 
   const addr = server.address();
+  if (!addr || typeof addr !== "object" || addr.address !== "127.0.0.1") throw new Error("本地服务未就绪");
   localServer = server;
-  localPort = typeof addr === "object" && addr ? addr.port : 3080;
+  localPort = addr.port;
 
   // 本地离线模式：每晚北京时间 23:50 自动兜底生成当日快照
   let lastAutoDate = "";
@@ -108,26 +114,50 @@ async function ensureLocalServer(cfg) {
 }
 
 async function loadTargetIntoMainWindow(cfg) {
-  if (!mainWindow || mainWindow.isDestroyed()) return;
-
-  if (cfg.mode === "cloud" && cfg.cloudUrl) {
-    mainWindow.setTitle(`Personal Ledger · 云端同步 (${new URL(cfg.cloudUrl).host})`);
-    try {
-      await mainWindow.loadURL(cfg.cloudUrl);
-    } catch (err) {
-      dialog.showMessageBox(mainWindow, {
-        type: "warning",
-        title: "无法连接云端服务",
-        message: `连接 ${cfg.cloudUrl} 失败：${err.message}`,
-        detail: "你可以在菜单「连接模式」中检查网址或切换回本地离线模式。",
-      });
-    }
+  const version = ++targetVersion;
+  const local = cfg.mode !== "cloud";
+  let target;
+  if (local) {
+    localReady ??= ensureLocalServer(cfg).finally(() => { localReady = null; });
+    target = await localReady;
+  } else {
+    target = webUrl(cfg.cloudUrl)?.href;
+  }
+  if (version !== targetVersion) return;
+  if (!target) {
+    openConnectModal();
     return;
   }
+  // 分区和预加载脚本在窗口创建时固定。即使配置的云端地址碰巧也是回环地址，也不授予本机能力。
+  const win = createLedgerWindow(target, local);
+  win.setTitle(local ? "Personal Ledger · 本地离线模式" : `Personal Ledger · 云端同步 (${new URL(target).host})`);
+  try {
+    await win.loadURL(target);
+  } catch {
+    if (win.isDestroyed() || version !== targetVersion) return;
+    win.show();
+    dialog.showMessageBox(win, {
+      type: "warning",
+      title: "无法连接账本",
+      message: "未能打开账本页面。",
+      detail: "你可以在菜单「连接模式」中检查网址或切换回本地离线模式。",
+    });
+  }
+}
 
-  const localUrl = await ensureLocalServer(cfg);
-  mainWindow.setTitle("Personal Ledger · 本地离线模式");
-  await mainWindow.loadURL(localUrl);
+function getWindowBackgroundColor() {
+  return nativeTheme.shouldUseDarkColors ? "#0b0f17" : "#f5f6f8";
+}
+
+nativeTheme.on("updated", () => {
+  for (const win of [mainWindow, connectWindow]) {
+    if (win && !win.isDestroyed()) win.setBackgroundColor(getWindowBackgroundColor());
+  }
+});
+
+function sendMenuAction(action, payload = "") {
+  if (!mainWindow || mainWindow.isDestroyed() || connectWindow) return;
+  dispatchMenu(action, payload);
 }
 
 function openConnectModal() {
@@ -135,9 +165,12 @@ function openConnectModal() {
     connectWindow.focus();
     return;
   }
+  const file = path.join(__dirname, "connect.html");
+  const fileUrl = pathToFileURL(file).href;
   connectWindow = new BrowserWindow({
-    width: 470,
-    height: 365,
+    useContentSize: true,
+    width: 484,
+    height: 416,
     resizable: false,
     minimizable: false,
     maximizable: false,
@@ -146,14 +179,25 @@ function openConnectModal() {
     title: "连接模式设置 · Personal Ledger",
     icon: path.join(__dirname, "assets", "icon.ico"),
     autoHideMenuBar: true,
-    backgroundColor: "#0b1320",
+    backgroundColor: getWindowBackgroundColor(),
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
+      additionalArguments: ["--ledger-connect=" + fileUrl],
+      partition: "ledger-connect",
+      sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
     },
   });
-  connectWindow.loadFile(path.join(__dirname, "connect.html"));
+  attachConnection(connectWindow, fileUrl, {
+    "desktop:get-config": () => {
+      const { mode, cloudUrl } = loadConfig();
+      return { mode, cloudUrl };
+    },
+    "desktop:save-config": saveConnection,
+    "desktop:close-connect": () => connectWindow.close(),
+  });
+  connectWindow.loadFile(file);
   connectWindow.on("closed", () => {
     connectWindow = null;
   });
@@ -211,6 +255,22 @@ function buildMenu(cfg) {
       ],
     },
     {
+      label: "账本",
+      submenu: [
+        { label: "总览与快照", accelerator: "CmdOrCtrl+1", click: () => sendMenuAction("tab", "overview") },
+        { label: "资金与负债", accelerator: "CmdOrCtrl+2", click: () => sendMenuAction("tab", "accounts") },
+        { label: "每日消费", accelerator: "CmdOrCtrl+3", click: () => sendMenuAction("tab", "expenses") },
+        { label: "薅羊毛", accelerator: "CmdOrCtrl+4", click: () => sendMenuAction("tab", "wool") },
+        { label: "囤货估值", accelerator: "CmdOrCtrl+5", click: () => sendMenuAction("tab", "stockpile") },
+        { type: "separator" },
+        { label: "快速盘点…", accelerator: "CmdOrCtrl+K", click: () => sendMenuAction("quick-checkin") },
+        { label: "记录 / 更新今日快照", accelerator: "CmdOrCtrl+S", click: () => sendMenuAction("save-snapshot") },
+        { label: "切换防窥隐藏金额", accelerator: "CmdOrCtrl+Shift+M", click: () => sendMenuAction("toggle-mask") },
+        { type: "separator" },
+        { label: "偏好设置与备份…", click: () => sendMenuAction("open-settings") },
+      ],
+    },
+    {
       label: "编辑",
       submenu: [
         { label: "撤销", role: "undo" },
@@ -239,63 +299,60 @@ function buildMenu(cfg) {
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
-async function createMainWindow() {
-  const cfg = loadConfig();
-
+function createLedgerWindow(url, local) {
+  const previous = mainWindow;
+  const maximized = previous?.isMaximized();
   mainWindow = new BrowserWindow({
     width: 1380,
     height: 880,
+    ...previous?.getNormalBounds(),
     minWidth: 960,
     minHeight: 640,
     title: "Personal Ledger · 个人资产仪表盘",
     icon: path.join(__dirname, "assets", "icon.ico"),
-    backgroundColor: "#0d1b2a",
+    backgroundColor: getWindowBackgroundColor(),
     show: false,
     webPreferences: {
+      ...(local && {
+        partition: "persist:ledger-local",
+        preload: path.join(__dirname, "preload.cjs"),
+        additionalArguments: [
+          "--ledger-origin=" + url,
+          "--ledger-reminders=" + Number(Notification.isSupported()),
+        ],
+      }),
+      sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
     },
   });
 
-  mainWindow.once("ready-to-show", () => {
-    mainWindow.show();
+  const win = mainWindow;
+  dispatchMenu = attachLedger(win, { url, local, dialog, Notification });
+  win.once("ready-to-show", () => {
+    if (maximized) win.maximize();
+    win.show();
   });
-
-  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    shell.openExternal(url);
-    return { action: "deny" };
-  });
-
-  buildMenu(cfg);
-  await loadTargetIntoMainWindow(cfg);
+  previous?.destroy();
+  return win;
 }
 
-ipcMain.handle("desktop:get-config", () => {
-  const cfg = loadConfig();
-  return { mode: cfg.mode, cloudUrl: cfg.cloudUrl };
-});
-
-ipcMain.handle("desktop:save-config", async (_event, payload) => {
-  const mode = payload?.mode === "cloud" ? "cloud" : "local";
-  const cloudUrl = String(payload?.cloudUrl || "").trim().replace(/\/+$/, "");
-  if (mode === "cloud" && !/^https?:\/\/.+/i.test(cloudUrl)) {
+async function saveConnection(payload) {
+  const mode = payload?.mode;
+  const input = typeof payload?.cloudUrl === "string" ? payload.cloudUrl.trim().replace(/\/+$/, "") : "";
+  const cloudUrl = webUrl(input) ? input : "";
+  if (!["local", "cloud"].includes(mode) || (mode === "cloud" && !cloudUrl)) {
     return { ok: false, error: "请输入有效的 http(s) 网址" };
   }
   const next = { ...loadConfig(), mode, cloudUrl };
   saveConfig(next);
   buildMenu(next);
-  if (connectWindow && !connectWindow.isDestroyed()) {
-    connectWindow.close();
-  }
+  const modal = connectWindow;
+  if (mainWindow) modal.close();
   await loadTargetIntoMainWindow(next);
+  if (!modal.isDestroyed()) modal.close();
   return { ok: true };
-});
-
-ipcMain.handle("desktop:close-connect", () => {
-  if (connectWindow && !connectWindow.isDestroyed()) {
-    connectWindow.close();
-  }
-});
+}
 
 app.on("second-instance", () => {
   if (mainWindow) {
@@ -304,7 +361,11 @@ app.on("second-instance", () => {
   }
 });
 
-app.whenReady().then(createMainWindow);
+app.whenReady().then(() => {
+  const cfg = loadConfig();
+  buildMenu(cfg);
+  return loadTargetIntoMainWindow(cfg);
+});
 
 app.on("window-all-closed", () => {
   if (autoSnapshotTimer) clearInterval(autoSnapshotTimer);

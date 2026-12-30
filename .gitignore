@@ -9,6 +9,8 @@ data/*.db-wal
 *.tsbuildinfo
 next-env.d.ts
 .archify/
+.codex-relay/
+.agents/skills/a-stock-data/
 desktop/node_modules/
 desktop/dist/
 mobile/node_modules/
