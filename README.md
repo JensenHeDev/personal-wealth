@@ -84,3 +84,9 @@ npm start
 ### 5. 测试与容器化
 - **自动化测试**：Node 22 原生 `node:test` + `node:assert`，覆盖公式核算、权限隔离、CSRF 与 Vercel 路由模拟（`tests/wealth.test.mjs`）。
 - **容器化**：提供基于 `node:22-alpine` 的 `Dockerfile`。
+
+---
+
+## 📄 开源协议
+
+本项目基于 [MIT License](./LICENSE) 开源。
