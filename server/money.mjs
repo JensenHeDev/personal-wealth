@@ -5,23 +5,14 @@
 
 export function yuanToCents(input, allowNegative = false) {
   if (input === null || input === undefined || input === "") return 0;
-  const cleaned = String(input).trim().replace(/,/g, "").replace(/^¥/, "");
-  if (!cleaned) return 0;
-
-  if (!/^-?\d+(\.\d{0,2})?$/.test(cleaned)) {
-    const num = Number(cleaned);
-    if (!Number.isFinite(num)) {
-      throw new Error("请输入有效的金额数字（最多保留两位小数）");
-    }
-    const rounded = Math.round(num * 100);
-    if (!allowNegative && rounded < 0) {
-      throw new Error("该金额不能为负数");
-    }
-    if (!Number.isSafeInteger(rounded)) {
-      throw new Error("金额超出安全范围");
-    }
-    return rounded;
+  const raw = String(input).trim();
+  if (typeof input === "string" && !raw) return 0;
+  // Validate grouping before stripping commas. Never round a fractional cent.
+  if (!["string", "number"].includes(typeof input) ||
+      !/^¥?-?(?:(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{0,2})?|\.\d{1,2})$/.test(raw)) {
+    throw new Error("请输入有效的金额数字（最多保留两位小数）");
   }
+  const cleaned = raw.replace(/,/g, "").replace(/^¥/, "");
 
   const isNeg = cleaned.startsWith("-");
   if (isNeg && !allowNegative) {

@@ -12,22 +12,19 @@ export function planMoney(value) {
   return yuanToCents(value);
 }
 
-export async function setBudget(userId, month, amount) {
-  const db = await getDb();
+export function budgetStatement(userId, month, amount) {
   if (month === undefined) {
     // Pre-v4 clients edited the fallback. They must never overwrite explicit months.
-    await db.run("UPDATE users SET monthly_budget_cents = ? WHERE id = ?", [amount, userId]);
-    return;
+    return { sql: "UPDATE users SET monthly_budget_cents = ? WHERE id = ?", params: [amount, userId] };
   }
   if (!validMonth(month)) throw new Error("请选择有效的预算月份");
-  await db.run(`INSERT INTO monthly_budgets (user_id, month, amount_cents) VALUES (?, ?, ?)
-    ON CONFLICT(user_id, month) DO UPDATE SET amount_cents = excluded.amount_cents`, [userId, month, amount]);
+  return { sql: `INSERT INTO monthly_budgets (user_id, month, amount_cents) VALUES (?, ?, ?)
+    ON CONFLICT(user_id, month) DO UPDATE SET amount_cents = excluded.amount_cents`, params: [userId, month, amount] };
 }
 
-export async function setReserve(userId, amount) {
-  const db = await getDb();
-  await db.run(`INSERT INTO cash_reserves (user_id, amount_cents) VALUES (?, ?)
-    ON CONFLICT(user_id) DO UPDATE SET amount_cents = excluded.amount_cents`, [userId, amount]);
+export function reserveStatement(userId, amount) {
+  return { sql: `INSERT INTO cash_reserves (user_id, amount_cents) VALUES (?, ?)
+    ON CONFLICT(user_id) DO UPDATE SET amount_cents = excluded.amount_cents`, params: [userId, amount] };
 }
 
 export async function readPlanning(db, userId, date, scope) {
@@ -136,7 +133,7 @@ export async function runPlanBatch(db, statements) {
   try {
     await db.batch(statements);
   } catch (error) {
-    if (/revision|foreign key|unique|duplicate key|constraint failed/i.test(error.message)) throw conflict();
+    if (/revision|password_hash|foreign key|unique|duplicate key|constraint failed/i.test(error.message)) throw conflict();
     throw error;
   }
 }

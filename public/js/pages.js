@@ -1,5 +1,5 @@
 import { apiFetch } from "./api.js";
-import { state } from "./state.js";
+import { appActions, state } from "./state.js";
 import { journalDefaults } from "./ledger.js";
 
 export function pageQuery(tab, s=state) {
@@ -206,10 +206,10 @@ export async function readDashboardPage(tab, url, current, signal, delay = 0, re
   try {
     if (delay) await wait(new Promise(resolve => { timer = setTimeout(resolve, delay); }));
     while (current() && !signal?.aborted) {
-      const query = pageQuery(tab);
+      const query = pageQuery(tab), base = state.dashboard;
       const data = await wait(readView(url + query, current, signal, reuse));
       while (current() && pending?.tab === tab) await wait(pending.done);
-      if (query === pageQuery(tab)) return data;
+      if (base === state.dashboard && query === pageQuery(tab)) return data;
     }
   } finally {
     clearTimeout(timer);
@@ -234,10 +234,27 @@ export async function fetchPage(tab, changes, delay=0) {
   try {
     if (delay) await new Promise(resolve=>setTimeout(resolve,delay));
     if (!current()) return false;
-    const {version, ...data} = await apiFetch("/api/pages?scope="+tab+pageQuery(tab,{...state,...changes}),
-      {signal:AbortSignal.any([signal,AbortSignal.timeout(12000)])});
+    const query = pageQuery(tab,{...state,...changes});
+    const options = {signal:AbortSignal.any([signal,AbortSignal.timeout(12000)])};
+    const {version, ...data} = await apiFetch("/api/pages?scope="+tab+query,options);
     if (!current()) return false;
     if (data.owner !== before.user.id || data.today !== before.today) throw Error("日期或账本已变化，请刷新后再试");
+    if (Number.isSafeInteger(version) && Number.isSafeInteger(before.ledgerVersion) && version !== before.ledgerVersion) {
+      // A different device wrote between page loads. Replace the entire view
+      // only after the same filter, balances and summary arrive together.
+      clearDashboardHistory();
+      const url = dashboardUrl(tab) + query;
+      const fresh = await apiFetch(url,options);
+      if (!current()) return false;
+      if (fresh.user?.id !== before.user.id || fresh.today !== before.today || fresh.scope !== tab ||
+          !fresh.page || !Number.isSafeInteger(fresh.ledgerVersion) || fresh.ledgerVersion < version) {
+        throw Error("账本已变化，请刷新后再试");
+      }
+      const view = storeView(url,fresh);
+      Object.assign(state,changes);
+      appActions.installDashboard(tab,view,false);
+      return false; // The old page's controls have been unmounted.
+    }
     sources.delete(before);
     Object.assign(before,data);
     Object.assign(state,changes);

@@ -1,8 +1,9 @@
-import fs from "node:fs";
+import fs from "node:fs/promises";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
+import { promisify } from "node:util";
 import { getSessionSecret } from "./auth.mjs";
 import { getDb } from "./db.mjs";
 import { loadEnvFile } from "./env.mjs";
@@ -38,36 +39,49 @@ const COMPRESSIBLE_EXTS = new Set([
 ]);
 const staticFileCache = new Map();
 
-function readCachedStaticFile(filePath, ext) {
-  let stat;
+const gzip = promisify(zlib.gzip);
+
+function acceptsGzip(header = "") {
+  let wildcard = false;
+  for (const item of header.split(",")) {
+    const [coding,...params] = item.toLowerCase().split(";").map(value => value.trim());
+    if (coding !== "gzip" && coding !== "*") continue;
+    const weight = params.find(value => /^q\s*=/.test(value));
+    const q = weight === undefined ? 1 : Number(weight.slice(weight.indexOf("=")+1));
+    if (coding === "gzip") return q > 0 && q <= 1;
+    wildcard = q > 0 && q <= 1;
+  }
+  return wildcard;
+}
+
+async function readCachedStaticFile(filePath) {
   try {
-    stat = fs.statSync(filePath);
-  } catch {
-    return null;
+    const stat = await fs.stat(filePath);
+    if (!stat.isFile()) return null;
+    const cached = staticFileCache.get(filePath);
+    if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) return cached;
+    const entry = { mtimeMs:stat.mtimeMs, size:stat.size, content:await fs.readFile(filePath) };
+    if (staticFileCache.size >= 256) staticFileCache.delete(staticFileCache.keys().next().value);
+    staticFileCache.set(filePath, entry);
+    return entry;
+  } catch (err) {
+    if (err.code === "ENOENT" || err.code === "ENOTDIR") return null;
+    throw err;
   }
-  if (stat.isDirectory()) return null;
-  const cached = staticFileCache.get(filePath);
-  if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
-    return cached;
-  }
-  const content = fs.readFileSync(filePath);
-  const gzipped =
-    COMPRESSIBLE_EXTS.has(ext) && content.length >= 512
-      ? zlib.gzipSync(content, { level: zlib.constants.Z_BEST_SPEED })
-      : null;
-  const entry = { mtimeMs: stat.mtimeMs, size: stat.size, content, gzipped };
-  if (staticFileCache.size >= 256) staticFileCache.clear();
-  staticFileCache.set(filePath, entry);
-  return entry;
 }
 
 export function createAppServer() {
   getSessionSecret();
 
   return http.createServer(async (req, res) => {
-    const host = req.headers.host || "localhost";
-    const urlObj = new URL(req.url || "/", `http://${host}`);
-    const acceptGzip = /\bgzip\b/i.test(req.headers["accept-encoding"] || "");
+    let urlObj;
+    try {
+      urlObj = new URL(req.url || "/", "http://localhost");
+    } catch {
+      res.writeHead(400);
+      return res.end("Bad Request");
+    }
+    const acceptGzip = acceptsGzip(req.headers["accept-encoding"]);
     res._acceptGzip = acceptGzip;
 
     if (urlObj.pathname.startsWith("/api/")) {
@@ -83,18 +97,26 @@ export function createAppServer() {
     }
 
     const resolvedPath = path.resolve(PUBLIC_DIR, "." + relPath);
-    if (!resolvedPath.startsWith(PUBLIC_DIR)) {
+    if (resolvedPath !== PUBLIC_DIR && !resolvedPath.startsWith(PUBLIC_DIR + path.sep)) {
       res.writeHead(403);
       return res.end("Forbidden");
     }
 
-    let filePath = resolvedPath;
-    let ext = path.extname(filePath).toLowerCase();
-    let entry = readCachedStaticFile(filePath, ext);
+    let ext = path.extname(resolvedPath).toLowerCase();
+    let entry;
+    try {
+      entry = await readCachedStaticFile(resolvedPath);
+      if (!entry) {
+        ext = ".html";
+        entry = await readCachedStaticFile(path.join(PUBLIC_DIR, "index.html"));
+      }
+    } catch {
+      res.writeHead(500);
+      return res.end("Unable to read static file");
+    }
     if (!entry) {
-      filePath = path.join(PUBLIC_DIR, "index.html");
-      ext = ".html";
-      entry = readCachedStaticFile(filePath, ext);
+      res.writeHead(404);
+      return res.end("Not Found");
     }
 
     const contentType = MIME_TYPES[ext] || "application/octet-stream";
@@ -104,14 +126,22 @@ export function createAppServer() {
       "X-Content-Type-Options": "nosniff",
       "X-Frame-Options": "DENY",
     };
-    if (acceptGzip && entry?.gzipped) {
-      headers["Content-Encoding"] = "gzip";
-      headers["Vary"] = "Accept-Encoding";
-      res.writeHead(200, headers);
-      return res.end(entry.gzipped);
+    let body = entry.content;
+    if (COMPRESSIBLE_EXTS.has(ext) && body.length >= 512) {
+      headers.Vary = "Accept-Encoding";
+      if (acceptGzip) {
+        // Concurrent readers share compression. Plain requests never pay for it.
+        entry.gzipped ??= gzip(body, {level:zlib.constants.Z_BEST_SPEED}).catch(() => null);
+        const compressed = await entry.gzipped;
+        if (compressed) {
+          headers["Content-Encoding"] = "gzip";
+          body = compressed;
+        }
+      }
     }
+    headers["Content-Length"] = body.length;
     res.writeHead(200, headers);
-    res.end(entry ? entry.content : "");
+    res.end(body);
   });
 }
 

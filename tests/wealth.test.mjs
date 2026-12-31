@@ -667,6 +667,186 @@ test("快照按日历筛选、邻接重算、摘要限量与单独读取明细",
 
 const dateOffset = days => new Date(Date.parse(getLocalDateString()) + days * 86400000).toISOString().slice(0, 10);
 
+test("注册初始化 · 默认账户中途写入失败时回滚用户，按原名重试只建立一套账户", async t => {
+  const { server,baseUrl } = await startTestServer();
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const db = await getDb(), client = createClient(baseUrl);
+  const body = {username:"fixture",password:randomUUID()};
+  const register = () => client.request("/api/auth/register",{method:"POST",body});
+  db.raw.exec("CREATE TRIGGER stop_seeding BEFORE INSERT ON fund_accounts BEGIN SELECT RAISE(ABORT,'test rollback'); END");
+  assert.notEqual((await register()).status,200);
+  for (const table of ["users","credit_accounts","fund_accounts","ledger_versions"]) {
+    assert.equal((await db.get("SELECT COUNT(*) AS cnt FROM "+table)).cnt,0);
+  }
+  db.raw.exec("DROP TRIGGER stop_seeding");
+  assert.equal((await register()).status,200);
+  const ledger = (await client.request("/api/dashboard")).data;
+  assert.equal(ledger.creditAccounts.length,2);
+  assert.equal(ledger.fundAccounts.length,4);
+  assert.equal((await register()).status,409);
+});
+
+test("全量导出 · 在账户与流水查询之间发生写入时，CSV 与 JSON 都拒绝混用版本", async t => {
+  const { client, user } = await sampleLedger(t);
+  const db = await getDb(), all = db.all.bind(db);
+  let interrupt;
+  t.mock.method(db,"all",async (sql,params)=>{
+    const result = await all(sql,params);
+    if (interrupt && sql.includes("FROM fund_accounts")) {
+      interrupt = false;
+      // Another writer updates the account and expense list in one batch.
+      await db.batch([
+        {sql:"UPDATE fund_accounts SET balance_cents=200 WHERE user_id=? AND category='debit_card'",params:[user.id]},
+        {sql:"INSERT INTO daily_expenses(user_id,expense_date,category,amount_cents,created_at) VALUES(?,?,'other',100,?)",
+          params:[user.id,getLocalDateString(),getLocalDateString()]},
+      ]);
+    }
+    return result;
+  });
+  for (const format of ["csv","json"]) {
+    interrupt = true;
+    const path = "/api/export?format="+format;
+    const raced = await client.request(path);
+    assert.equal(interrupt,false);
+    assert.equal(raced.status,409);
+    assert.match(raced.data.error,/账本已变化/);
+    assert.equal(raced.headers.get("content-disposition"),null);
+    const stable = await client.request(path);
+    assert.equal(stable.status,200);
+    assert.match(stable.headers.get("content-disposition"),/attachment/);
+  }
+});
+
+test("回环压缩 · 尊重 gzip 权重与显式禁用，缓存变体和 JSON 解压内容一致", async t => {
+  const { client } = await sampleLedger(t);
+  for (const path of ["/index.html","/api/dashboard?scope=full"]) {
+    const get = encoding => client.request(path,{extraHeaders:{"Accept-Encoding":encoding}});
+    const raw = await get("identity");
+    assert.equal(raw.status,200);
+    assert.equal(raw.headers.get("content-encoding"),null);
+    assert.match(raw.headers.get("vary") ?? "",/Accept-Encoding/i);
+    for (const encoding of ["br, gzip;q=0","gzip; q=0.000, *;q=1","not-gzip","*;q=0"]) {
+      const response = await get(encoding);
+      assert.equal(response.headers.get("content-encoding"),null);
+      assert.deepEqual(response.data,raw.data);
+    }
+    for (const encoding of ["GZip; q=0.5, br","*","gzip"]) {
+      const response = await get(encoding);
+      assert.equal(response.headers.get("content-encoding"),"gzip");
+      assert.match(response.headers.get("vary"),/Accept-Encoding/i);
+      assert.deepEqual(response.data,raw.data);
+    }
+  }
+  const small = await client.request("/api/sync/version",{extraHeaders:{"Accept-Encoding":"gzip"}});
+  assert.equal(small.headers.get("content-encoding"),null);
+});
+
+test("重复提交 · 同键同内容返回首次写入编号，不同内容冲突，不同接口独立", async t => {
+  const { client, load } = await sampleLedger(t);
+  const extraHeaders = {"X-Idempotency-Key":randomUUID()};
+  const send = (path,body) => client.request("/api/"+path,{method:"POST",body,extraHeaders});
+  const row = {expense_date:getLocalDateString(),category:"other",amount_yuan:"1"};
+  const [first, next] = await Promise.all([send("expenses",row),send("expenses",row)]);
+  assert.ok(Number.isSafeInteger(first.data.id));
+  assert.equal(next.data.id, first.data.id);
+  assert.equal([first,next].filter(r=>r.data.deduplicated).length,1);
+  assert.equal((await send("expenses",{...row,amount_yuan:"2"})).status,409);
+  const bank = await send("fund-accounts",{name:"专用测试",category:"debit_card",balance_yuan:"2"});
+  assert.ok(Number.isSafeInteger(bank.data.id));
+  const after = await load("full");
+  assert.equal(after.expenseRecords.length,1);
+  assert.equal(after.fundAccounts.find(r=>r.id===bank.data.id).balance_cents,200);
+});
+
+test("重复提交 · 等待首个请求的失败并释放键，修正后仍可提交", async t => {
+  const { client, load } = await sampleLedger(t);
+  const db = await getDb(), original = db.get.bind(db);
+  const started = Promise.withResolvers(), release = Promise.withResolvers();
+  let fail = true;
+  t.mock.method(db,"get",async (sql,params)=>{
+    if (fail && sql.includes("INSERT INTO daily_expenses")) {
+      started.resolve();
+      await release.promise;
+      throw Error("模拟写入未完成");
+    }
+    return original(sql,params);
+  });
+  const extraHeaders = {"X-Idempotency-Key":randomUUID()};
+  const body = {expense_date:getLocalDateString(),category:"other",amount_yuan:"1"};
+  const send = () => client.request("/api/expenses",{method:"POST",body,extraHeaders});
+  const first = send();
+  await started.promise;
+  const second = send();
+  // A subsequent request on this server provides a barrier for the queued retry.
+  try { await client.request("/api/sync/version"); } finally { release.resolve(); }
+  const results = await Promise.all([first,second]);
+  assert.deepEqual(results.map(r=>r.status),[400,400]);
+  assert.equal((await load("full")).expenseRecords.length,0);
+  fail = false;
+  assert.equal((await send()).status,200);
+  assert.equal((await load("full")).expenseRecords.length,1);
+});
+
+test("组合设置 · 无效字段和事务中途失败都不留下部分设置、估值流水或版本变动", async t => {
+  const { client, load } = await sampleLedger(t);
+  const patch = body => client.request("/api/settings", { method:"PATCH", body });
+  const db = await getDb();
+  const before = await load("full");
+  const settings = { stockpile_valuation_mode:"market", monthly_budget_yuan:"12.34",
+    budget_month:before.today.slice(0,7), reserve_yuan:"5" };
+  const unchanged = async () => {
+    const after = await load("full");
+    assert.equal(after.ledgerVersion, before.ledgerVersion);
+    assert.deepEqual(after.user, before.user);
+    assert.deepEqual(after.valuationChanges, before.valuationChanges);
+    assert.deepEqual(after.monthlyBudgets, before.monthlyBudgets);
+    assert.equal(after.forecast.reserveCents, before.forecast.reserveCents);
+  };
+  for (const invalid of [{reserve_yuan:"1.234"}, {budget_month:"2026-13"},
+    {newPassword:randomUUID(), currentPassword:randomUUID()}]) {
+    assert.equal((await patch({...settings,...invalid})).status,400);
+    await unchanged();
+  }
+  db.raw.exec("CREATE TRIGGER fail_reserve BEFORE INSERT ON cash_reserves BEGIN SELECT RAISE(ABORT,'test rollback'); END");
+  assert.equal((await patch(settings)).status,400);
+  await unchanged();
+  db.raw.exec("DROP TRIGGER fail_reserve");
+  assert.equal((await patch(settings)).status,200);
+  const after = await load("full");
+  assert.equal(after.user.stockpile_valuation_mode,"market");
+  assert.equal(after.valuationChanges.length,1);
+  assert.equal(after.metrics.monthlyBudgetCents,1234);
+  assert.equal(after.forecast.reserveCents,500);
+});
+
+test("旧消费接口 · 创建和编辑校验真实日历日期，写入的记录可以通过备份预检", async t => {
+  const { client, post } = await sampleLedger(t);
+  const row = {expense_date:"2024-02-29", category:"dining", amount_yuan:"1.01"};
+  const created = await post("expenses",row);
+  assert.equal(created.status,200);
+  for (const expense_date of ["2025-02-29","2026-04-31","2026-13-01"]) {
+    const body = {...row,expense_date,id:created.data.id};
+    assert.equal((await post("expenses",body)).status,400);
+    assert.equal((await client.request("/api/expenses",{method:"PUT",body})).status,400);
+    assert.equal((await client.request("/api/dashboard?date="+expense_date)).status,400);
+  }
+  const exported = (await client.request("/api/export")).data;
+  assert.deepEqual(exported.expenseRecords.map(r=>r.expense_date),[row.expense_date]);
+  assert.equal((await post("import?preview=1",exported)).status,200);
+});
+
+test("人民币输入 · 拒绝隐式取整、错误分组和非十进制输入，保留合法千分位与负收益", async t => {
+  const { post, load } = await sampleLedger(t);
+  const account = {name:"测试持仓",category:"stock",daily_pnl_yuan:"-0.01"};
+  for (const balance_yuan of ["1.005","1,23","1e3","0x20","-0.001",true,["8"]]) {
+    assert.equal((await post("fund-accounts",{...account,balance_yuan})).status,400);
+  }
+  assert.equal((await post("fund-accounts",{...account,balance_yuan:"¥1,234.56"})).status,200);
+  const result = (await load()).fundAccounts.find(r=>r.name===account.name);
+  assert.equal(result.balance_cents,123456);
+  assert.equal(result.daily_pnl_cents,-1);
+});
+
 test("按月预算保留旧默认值、零值覆盖和跨年历史，版本迁移可重复启动", async t => {
   const { client, load } = await sampleLedger(t);
   const patch = (budget_month, monthly_budget_yuan) => client.request("/api/settings", {

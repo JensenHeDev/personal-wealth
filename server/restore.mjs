@@ -20,11 +20,16 @@ async function revision(db, id) {
 
 // Check both ends of the multi-query read. A writer can still run after this
 // check, so the write transaction compares and locks the same revision again.
+export async function readExportSnapshot(db, user, conflictMessage) {
+  const version = await revision(db, user.id);
+  const payload = await getDashboardPayload(user, undefined, "backup", undefined, db);
+  if (await revision(db, user.id) !== version) throw conflict(conflictMessage);
+  return { payload, version };
+}
+
 export async function currentBackup(db, user) {
-  const before = await revision(db, user.id);
-  const backup = makeBackup(await getDashboardPayload(user, undefined, "backup", undefined, db));
-  if (await revision(db, user.id) !== before) throw conflict();
-  return { backup, version: before };
+  const { payload, version } = await readExportSnapshot(db, user);
+  return { backup:makeBackup(payload), version };
 }
 
 function differences(previous, next) {

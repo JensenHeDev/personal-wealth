@@ -5,8 +5,29 @@ import { neon, neonConfig } from "@neondatabase/serverless";
 import { initializeLibsql, initializePostgres } from "../server/db.mjs";
 import { migrate } from "../server/migrations.mjs";
 import { currentBackup, importBackup } from "../server/restore.mjs";
+import { createUserWithAccounts } from "../server/summary.mjs";
 import { restoreGroups } from "../server/restore-batch.mjs";
 import { draftGuard, runPlanBatch } from "../server/planning.mjs";
+
+test("libSQL · 注册整批回滚后重试，默认账户仅归属新用户", async t => {
+  const client = createClient({url:":memory:"});
+  t.after(()=>client.close());
+  const db = await migrate(await initializeLibsql(client));
+  const first = await createUserWithAccounts(db,"fixture-a","");
+  await db.run("CREATE TRIGGER interrupt BEFORE INSERT ON fund_accounts BEGIN SELECT RAISE(ABORT,'test rollback'); END");
+  await assert.rejects(createUserWithAccounts(db,"fixture-b",""),/test rollback/);
+  assert.equal((await db.get("SELECT COUNT(*) AS cnt FROM users")).cnt,1);
+  await db.run("DROP TRIGGER interrupt");
+  const second = await createUserWithAccounts(db,"fixture-b","");
+  assert.notEqual(first,second);
+  for (const id of [first,second]) {
+    const {backup,version} = await currentBackup(db,{id});
+    assert.equal(version,6);
+    assert.equal(backup.creditAccounts.length,2);
+    assert.equal(backup.fundAccounts.length,4);
+    assert.ok([...backup.creditAccounts,...backup.fundAccounts].every(row=>row.user_id===id));
+  }
+});
 
 test("libSQL · 从 v9 迁移，分段读取、原子多批回写、触发器回滚、幂等清理", async t => {
   const client = createClient({url:":memory:"});

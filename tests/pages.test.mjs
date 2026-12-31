@@ -6,7 +6,8 @@ import test from "node:test";
 Object.defineProperty(globalThis,"localStorage",{configurable:true,value:{getItem:()=>null}});
 globalThis.window = {matchMedia:()=>({matches:false})};
 globalThis.document = {querySelector:()=>null,documentElement:{dataset:{},style:{}}};
-const {state,resetSession} = await import("../public/js/state.js");
+const {apiFetch,setLedgerOwner} = await import("../public/js/api.js");
+const {state,resetSession,appActions} = await import("../public/js/state.js");
 const {fetchPage,invalidatePages,readDashboardPage,clearDashboardHistory,preparedDashboard,prepareNavigation} = await import("../public/js/pages.js");
 
 function setup(t,tab) {
@@ -25,6 +26,51 @@ function setup(t,tab) {
   t.after(invalidatePages);
   return requests;
 }
+
+test("写入回执 · 空响应、网页和缺失确认不能当作保存成功或广播变更",async t=>{
+  setLedgerOwner(1);
+  let writes = 0;
+  window.dispatchEvent = event => { if (event.type === "ledger-write") writes++; };
+  t.after(()=>{setLedgerOwner(undefined);delete window.dispatchEvent});
+  let reply;
+  t.mock.method(globalThis,"fetch",async ()=>reply);
+  const save = ()=>apiFetch("/api/settings",{method:"PATCH",body:{reserve_yuan:"2"}});
+  for (reply of [new Response(""),new Response("<html>"),Response.json(null),Response.json({}),Response.json({ok:false})]) {
+    await assert.rejects(save(),/确认|响应/);
+  }
+  reply = new Response("服务暂时不可用",{status:503});
+  await assert.rejects(save(),{status:503});
+  assert.equal(writes,0);
+  reply = Response.json({ok:true});
+  assert.equal((await save()).ok,true);
+  assert.equal(writes,1);
+  reply = Response.json({upload:"fixture",partBytes:256,received:[]});
+  assert.equal((await apiFetch("/api/import/start",{method:"POST",body:{bytes:20}})).upload,"fixture");
+});
+
+test("跨端筛选 · 版本不同则整页重取，失败和取消都保留原有余额和筛选",async t=>{
+  const requests = setup(t,"expenses");
+  const old = state.dashboard;
+  Object.assign(old,{ledgerVersion:2,expenseRecords:[{id:1}]});
+  const change = fetchPage("expenses",{expenseSearch:"跨端"});
+  requests[0].respond({version:3,expenseRecords:[{id:2}]});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(requests.length,2);
+  assert.equal(requests[1].query.get("q"),"跨端");
+  requests[1].respond({error:"读取失败"},503);
+  await assert.rejects(change,/读取失败/);
+  assert.equal(state.expenseSearch,"");
+  assert.deepEqual(old.expenseRecords,[{id:1}]);
+  const next = fetchPage("expenses",{expenseSearch:"重试"});
+  requests[2].respond({version:3});
+  await new Promise(resolve=>setImmediate(resolve));
+  invalidatePages();
+  assert.equal(requests[3].signal.aborted,true);
+  requests[3].respond({ledgerVersion:3,user:{id:1},scope:"expenses"});
+  assert.equal(await next,false);
+  assert.equal(state.dashboard,old);
+  assert.equal(state.expenseSearch,"");
+});
 
 test("快速筛选 · 合并尚未完成的权益条件，迟到的旧响应不能覆盖新结果",async t=>{
   const requests = setup(t,"wool");
@@ -196,9 +242,20 @@ test("保存后 · 取回精确的收支筛选和其余四页，同一页核对�
   reply = {...journal,version:9,expenseRecords:[{id:12}]};
   assert.equal(await fetchPage("expenses",{expenseSearch:"选择一"}),true);
   assert.equal(preparedDashboard("expenses").expenseRecords[0].id,12);
-  reply = {...journal,version:10};
-  assert.equal(await fetchPage("expenses",{expenseSearch:"选择二"}),true);
-  assert.equal(preparedDashboard("expenses"),undefined);
+  // The second request must include fresh balances and the exact filter.
+  const full = {...base,...journal,scope:"expenses",ledgerVersion:10,fundAccounts:[{revision:8}]};
+  const install = t.mock.method(appActions,"installDashboard",(tab,data)=>{state.dashboard=data;});
+  const transport = globalThis.fetch;
+  transport.mock.mockImplementation(async url => Response.json(url.startsWith("/api/pages?") ?
+    {...journal,version:10} : full));
+  assert.equal(await fetchPage("expenses",{expenseSearch:"选择二"}),false);
+  assert.equal(install.mock.callCount(),1);
+  const last = transport.mock.calls.at(-1).arguments[0];
+  assert.ok(last.startsWith("/api/dashboard?scope=expenses&"));
+  assert.equal(new URL(last,"http://127.0.0.1").searchParams.get("q"),"选择二");
+  assert.equal(state.expenseSearch,"选择二");
+  assert.equal(preparedDashboard("expenses").fundAccounts[0].revision,8);
+  assert.equal(preparedDashboard("accounts"),undefined);
   state.expenseSearch = "";
   assert.equal(preparedDashboard("expenses"),undefined);
 });

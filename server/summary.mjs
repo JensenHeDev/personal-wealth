@@ -70,47 +70,33 @@ export function investmentDay(account) {
   return String(time || "").slice(0, 10);
 }
 
-export async function seedDefaultAccountsForNewUser(userId) {
-  const db = await getDb();
+// A failed seed must leave the username available for a retry. Resolve the
+// generated id inside the same batch on SQLite, libSQL and PostgreSQL.
+export async function createUserWithAccounts(db, username, passwordHash) {
   const now = getNowTimestampString();
+  const owner = "(SELECT id FROM users WHERE username=?)";
+  const credits = [["huabei", "花呗", "蚂蚁花呗", 10], ["baitiao", "京东白条", "京东白条", 20]];
+  const funds = [
+    ["stock", "股票账户", 10], ["fund", "支付宝基金", 20],
+    ["debit_card", "储蓄卡", 30], ["wechat_pay", "微信零钱", 40],
+  ];
   await db.batch([
-    {
+    { sql: "INSERT INTO users (username, password_hash, created_at) VALUES (?, ?, ?)",
+      params: [username, passwordHash, now] },
+    ...credits.map(fields => ({
       sql: `INSERT INTO credit_accounts
         (user_id, category, bank_or_platform, card_alias, credit_limit_cents, current_debt_cents, sort_order, updated_at)
-       VALUES (?, ?, ?, ?, 0, 0, ?, ?)`,
-      params: [userId, "huabei", "花呗", "蚂蚁花呗", 10, now],
-    },
-    {
-      sql: `INSERT INTO credit_accounts
-        (user_id, category, bank_or_platform, card_alias, credit_limit_cents, current_debt_cents, sort_order, updated_at)
-       VALUES (?, ?, ?, ?, 0, 0, ?, ?)`,
-      params: [userId, "baitiao", "京东白条", "京东白条", 20, now],
-    },
-    {
+        VALUES (${owner}, ?, ?, ?, 0, 0, ?, ?)`,
+      params: [username, ...fields, now],
+    })),
+    ...funds.map(fields => ({
       sql: `INSERT INTO fund_accounts
         (user_id, category, name, balance_cents, daily_pnl_cents, sort_order, updated_at)
-       VALUES (?, ?, ?, 0, 0, ?, ?)`,
-      params: [userId, "stock", "股票账户", 10, now],
-    },
-    {
-      sql: `INSERT INTO fund_accounts
-        (user_id, category, name, balance_cents, daily_pnl_cents, sort_order, updated_at)
-       VALUES (?, ?, ?, 0, 0, ?, ?)`,
-      params: [userId, "fund", "支付宝基金", 20, now],
-    },
-    {
-      sql: `INSERT INTO fund_accounts
-        (user_id, category, name, balance_cents, daily_pnl_cents, sort_order, updated_at)
-       VALUES (?, ?, ?, 0, 0, ?, ?)`,
-      params: [userId, "debit_card", "储蓄卡", 30, now],
-    },
-    {
-      sql: `INSERT INTO fund_accounts
-        (user_id, category, name, balance_cents, daily_pnl_cents, sort_order, updated_at)
-       VALUES (?, ?, ?, 0, 0, ?, ?)`,
-      params: [userId, "wechat_pay", "微信零钱", 40, now],
-    },
+        VALUES (${owner}, ?, ?, 0, 0, ?, ?)`,
+      params: [username, ...fields, now],
+    })),
   ]);
+  return (await db.get("SELECT id FROM users WHERE username=?", [username])).id;
 }
 
 // All backup collections use stable ordering. Bound remote query responses

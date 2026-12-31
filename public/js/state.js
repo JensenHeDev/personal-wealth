@@ -109,6 +109,7 @@ export function cleanupViewEffects() {
 export const appActions = {
   render: () => {},
   renderMainApp: () => {},
+  installDashboard: () => {},
   refreshDashboard: async () => {},
   refreshPage: async () => {},
   navigate: async () => {},

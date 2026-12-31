@@ -455,7 +455,7 @@ function openFinder() {
   input.focus();
 }
 
-Object.assign(appActions, { render, renderMainApp, refreshDashboard, refreshPage, navigate, loadRoute,
+Object.assign(appActions, { render, renderMainApp, installDashboard, refreshDashboard, refreshPage, navigate, loadRoute,
   async toggleValuationMode(mode) {
     try {
       await apiFetch("/api/settings", {method:"PATCH", body:{stockpile_valuation_mode:mode}});

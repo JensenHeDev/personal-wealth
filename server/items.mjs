@@ -43,18 +43,18 @@ export function stockTotals(items) {
 
 // Serialise mode changes with stock edits so the recorded difference is the exact
 // change in net worth at the switch, even if a sale arrives concurrently.
-export async function switchValuation(db, user, mode) {
+export async function valuationStatements(db, user, mode) {
   const current = await db.get("SELECT stock_revision,stockpile_valuation_mode FROM users WHERE id=?", [user]);
-  if (current.stockpile_valuation_mode === mode) return;
+  if (current.stockpile_valuation_mode === mode) return [];
   const { cost, market } = stockTotals(await db.all("SELECT * FROM stockpile_items WHERE user_id=? AND deleted=0", [user]));
   const row = { seq_no: current.stock_revision + 1, changed_at: getNowTimestampString(), mode,
     cost_cents: cost, market_cents: market, delta_cents: mode === "market" ? market - cost : cost - market };
-  await runPlanBatch(db, [
+  return [
     { sql: `UPDATE users SET stockpile_valuation_mode=?,
       stock_revision=CASE WHEN stock_revision=? THEN stock_revision+1 ELSE NULL END WHERE id=?`,
       params: [mode, current.stock_revision, user] },
     insertRow(user, "valuation_changes", changeFields, row),
-  ]);
+  ];
 }
 
 function requireValue(ok, message) { if (!ok) throw new Error(message); }

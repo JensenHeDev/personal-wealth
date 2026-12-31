@@ -1,11 +1,12 @@
+import { createHash } from "node:crypto";
 import zlib from "node:zlib";
 import { containsFullCardNumber, VALID_CREDIT_CATEGORIES, VALID_FUND_CATEGORIES } from "./account-fields.mjs";
-import { importBackup, currentBackup, MAX_PART_BODY } from "./restore.mjs";
+import { importBackup, currentBackup, readExportSnapshot, MAX_PART_BODY } from "./restore.mjs";
 import { cleanRestoreUploads } from "./restore-schema.mjs";
 import { getPageUpdate } from "./summary.mjs";
 import { captureSnapshotForDate, removeSnapshot, revised, runAutoDailySnapshots, originNames } from "./archive.mjs";
 export { captureSnapshotForDate, runAutoDailySnapshots };
-import { moveItem, saveItem, stockTotals, switchValuation } from "./items.mjs";
+import { moveItem, saveItem, stockTotals, valuationStatements } from "./items.mjs";
 import { saveReviewSettings } from "./review-settings.mjs";
 import { buildReview } from "./review.mjs";
 import { reviewCsv, csvEscape } from "../public/js/review-csv.js";
@@ -16,9 +17,9 @@ import { unpackBackup, validDate, MAX_RESTORE_BYTES } from "./backup.mjs";
 import { enableLedger, expenseCategories as VALID_EXPENSE_CATEGORIES, recordCash } from "./cash.mjs";
 import { saveStatement } from "./statements.mjs";
 import { applyCheckin } from "./checkin.mjs";
-import { planMoney, savePlan, setReserve, setBudget } from "./planning.mjs";
+import { budgetStatement, planMoney, reserveStatement, runPlanBatch, savePlan } from "./planning.mjs";
 import { settlePlan } from "./payments.mjs";
-import { saveRecurring } from "./recurring.mjs";
+import { ensureRecurring, saveRecurring } from "./recurring.mjs";
 import { saveTemplate } from "./templates.mjs";
 import {
   checkLoginRateLimit,
@@ -50,15 +51,13 @@ import {
 } from "./money.mjs";
 import {
   getDashboardPayload,
-  seedDefaultAccountsForNewUser,
+  createUserWithAccounts,
 } from "./summary.mjs";
 
 import { syncEntry } from "./sync.mjs";
 
 function sendJson(res, status, data, extraHeaders = {}) {
-  if (status >= 400 && res._idemKey) {
-    recentIdempotencyKeys.delete(res._idemKey);
-  }
+  res._finishPost?.(status, data);
   const body = JSON.stringify(data);
   const headers = {
     "Content-Type": "application/json; charset=utf-8",
@@ -67,13 +66,18 @@ function sendJson(res, status, data, extraHeaders = {}) {
     "X-Frame-Options": "DENY",
     ...extraHeaders,
   };
-  if (res._acceptGzip && body.length >= 1024) {
-    const gz = zlib.gzipSync(body, { level: zlib.constants.Z_BEST_SPEED });
-    headers["Content-Encoding"] = "gzip";
-    headers["Vary"] = "Accept-Encoding";
-    res.writeHead(status, headers);
-    res.end(gz);
-    return;
+  if (res._acceptGzip !== undefined && Buffer.byteLength(body) >= 1024) {
+    headers.Vary = "Accept-Encoding";
+    if (res._acceptGzip) {
+      // Keep large dashboard compression off the event loop.
+      zlib.gzip(body, {level:zlib.constants.Z_BEST_SPEED}, (error, gz) => {
+        if (res.destroyed) return;
+        if (!error) headers["Content-Encoding"] = "gzip";
+        res.writeHead(status, headers);
+        res.end(error ? body : gz);
+      });
+      return;
+    }
   }
   res.writeHead(status, headers);
   res.end(body);
@@ -110,22 +114,38 @@ async function readJsonBody(req, maxBytes = 1024 * 1024) {
   }
 }
 
-const recentIdempotencyKeys = new Map();
+// Only legacy creates without durable business receipts need this per-process
+// retry window. Authenticate every attempt before looking up a prior result.
+const keyedCreates = new Set([
+  "/api/credit-accounts", "/api/fund-accounts", "/api/fund-accounts/batch",
+  "/api/expenses", "/api/wool-records", "/api/stockpile-items", "/api/import",
+]);
+const recentPosts = new Map();
+// Do not keep the request, response or import body alive via a timer closure.
+const expirePost = scope => recentPosts.delete(scope);
+const fingerprint = value => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
-function checkAndLockIdempotencyKey(key) {
-  if (!key) return { duplicate: false };
-  const now = Date.now();
-  if (recentIdempotencyKeys.size > 500) {
-    for (const [k, exp] of recentIdempotencyKeys.entries()) {
-      if (exp <= now) recentIdempotencyKeys.delete(k);
+function claimPost(req, res, userId, path, key, body) {
+  const scope = fingerprint([userId, req.headers.cookie, path, key]);
+  const digest = fingerprint(body);
+  const prior = recentPosts.get(scope);
+  if (prior) {
+    if (prior.digest !== digest) return { status:409, data:{ error:"请求内容已变更，请核对后重新提交" } };
+    return prior.result;
+  }
+  const { promise, resolve } = Promise.withResolvers();
+  recentPosts.set(scope, { digest, result:promise });
+  res._finishPost = (status, data) => {
+    delete res._finishPost;
+    if (status >= 400) {
+      recentPosts.delete(scope);
+      resolve({status, data});
+      return;
     }
-  }
-  const existingExp = recentIdempotencyKeys.get(key);
-  if (existingExp && existingExp > now) {
-    return { duplicate: true };
-  }
-  recentIdempotencyKeys.set(key, now + 60 * 1000);
-  return { duplicate: false };
+    // Start the retry window on completion. A slow write must never expire in flight.
+    resolve({status, data:{...data, deduplicated:true}});
+    setTimeout(expirePost, 60_000, scope).unref();
+  };
 }
 
 export async function handleApiRequest(req, res, urlObj) {
@@ -137,18 +157,6 @@ export async function handleApiRequest(req, res, urlObj) {
     if (csrfHeader !== "PersonalWealth") {
       return sendJson(res, 403, { error: "安全校验未通过（缺少有效请求标识）" });
     }
-  }
-
-  const rawIdem =
-    method === "POST" ? String(req.headers["x-idempotency-key"] || "").trim() : "";
-  if (rawIdem && !pathname.startsWith("/api/import/") && !["/api/sync/entries", "/api/bills", "/api/bill-payments", "/api/cash-ledger", "/api/transactions", "/api/quick-balances",
-    "/api/recurring", "/api/entry-templates", "/api/statement-batches", "/api/investments", "/api/snapshots"].includes(pathname)) {
-    const scopedIdem = `${req.headers.cookie || "anon"}::${rawIdem}`;
-    const { duplicate } = checkAndLockIdempotencyKey(scopedIdem);
-    if (duplicate) {
-      return sendJson(res, 200, { ok: true, deduplicated: true });
-    }
-    res._idemKey = scopedIdem;
   }
 
   try {
@@ -196,14 +204,7 @@ export async function handleApiRequest(req, res, urlObj) {
         return sendJson(res, 409, { error: "该用户名已被使用" });
       }
 
-      const passwordHash = hashPassword(password);
-      const inserted = await db.get(
-        "INSERT INTO users (username, password_hash, created_at) VALUES (?, ?, ?) RETURNING id",
-        [username, passwordHash, getNowTimestampString()]
-      );
-
-      const userId = Number(inserted.id);
-      await seedDefaultAccountsForNewUser(userId);
+      const userId = await createUserWithAccounts(db, username, hashPassword(password));
       const cookie = await issueSessionCookie(userId, req);
 
       return sendJson(
@@ -294,6 +295,20 @@ export async function handleApiRequest(req, res, urlObj) {
     if (expectedOwner !== undefined && expectedOwner !== String(user.id)) {
       return sendJson(res, 401, { error: "账本已切换，请重新登录" });
     }
+    const rawKey = method === "POST" && String(req.headers["x-idempotency-key"] || "").trim();
+    let keyedBody;
+    if (rawKey && keyedCreates.has(pathname) && !(pathname === "/api/import" && searchParams.get("preview") === "1")) {
+      keyedBody = await readJsonBody(req, pathname === "/api/import" ? MAX_RESTORE_BYTES : undefined);
+      if (!keyedBody || typeof keyedBody !== "object" || Array.isArray(keyedBody)) throw Error("请求内容无效");
+      const itemEvent = ["/api/wool-records", "/api/stockpile-items"].includes(pathname) && keyedBody.event_id;
+      if (!itemEvent) {
+        const prior = claimPost(req, res, user.id, pathname, rawKey, keyedBody);
+        if (prior) {
+          const {status, data} = await prior;
+          return sendJson(res, status, data);
+        }
+      }
+    }
     if (pathname === "/api/sync/version" && method === "GET") {
       return sendJson(res, 200, {owner:user.id, version:user.ledgerVersion, today:getLocalDateString()});
     }
@@ -323,6 +338,7 @@ export async function handleApiRequest(req, res, urlObj) {
     // 5. 仪表盘聚合数据
     if (pathname === "/api/dashboard" && method === "GET") {
       const dateParam = searchParams.get("date") || undefined;
+      if (dateParam && !validDate(dateParam)) return sendJson(res, 400, { error: "无效的查询日期" });
       const scope = searchParams.get("scope") || "full";
       // A concurrent change during the read must leave an older watermark.
       const version = user.ledgerVersion, today = getLocalDateString();
@@ -378,26 +394,28 @@ export async function handleApiRequest(req, res, urlObj) {
       const body = await readJsonBody(req);
       const db = await getDb();
 
+      // A combined PATCH must either commit every setting or leave the ledger unchanged.
+      const statements = [];
       if (body.stockpile_valuation_mode !== undefined) {
         const mode = body.stockpile_valuation_mode;
         if (mode !== "cost" && mode !== "market") {
           return sendJson(res, 400, { error: "无效的囤货统计口径" });
         }
-        await switchValuation(db, user.id, mode);
+        statements.push(...await valuationStatements(db, user.id, mode));
       }
 
       if (body.monthly_budget_yuan !== undefined) {
-        await setBudget(user.id, body.budget_month, planMoney(body.monthly_budget_yuan));
+        statements.push(budgetStatement(user.id, body.budget_month, planMoney(body.monthly_budget_yuan)));
       }
       if (body.reserve_yuan !== undefined) {
-        await setReserve(user.id, planMoney(body.reserve_yuan));
+        statements.push(reserveStatement(user.id, planMoney(body.reserve_yuan)));
       }
 
       if (body.newPassword !== undefined) {
         const currentPassword = String(body.currentPassword ?? "");
         const newPassword = String(body.newPassword ?? "");
-        if (newPassword.length < 8) {
-          return sendJson(res, 400, { error: "新密码长度至少需要 8 位" });
+        if (newPassword.length < 8 || newPassword.length > 128) {
+          return sendJson(res, 400, { error: "新密码长度需在 8 到 128 个字符之间" });
         }
         const row = await db.get("SELECT password_hash FROM users WHERE id = ?", [
           user.id,
@@ -405,11 +423,14 @@ export async function handleApiRequest(req, res, urlObj) {
         if (!row || !verifyPassword(currentPassword, row.password_hash)) {
           return sendJson(res, 400, { error: "当前原密码不正确" });
         }
-        await db.run("UPDATE users SET password_hash = ? WHERE id = ?", [
-          hashPassword(newPassword),
-          user.id,
-        ]);
+        // The previously verified value must still match when the transaction runs.
+        statements.push({
+          sql: "UPDATE users SET password_hash=CASE WHEN password_hash=? THEN ? ELSE NULL END WHERE id=?",
+          params: [row.password_hash, hashPassword(newPassword), user.id],
+        });
       }
+
+      if (statements.length) await runPlanBatch(db, statements);
 
       return sendJson(res, 200, { ok: true });
     }
@@ -458,7 +479,7 @@ export async function handleApiRequest(req, res, urlObj) {
       };
 
       if (method === "POST") {
-        const body = await readJsonBody(req);
+        const body = keyedBody ?? await readJsonBody(req);
         const category = body.category;
         if (!VALID_CREDIT_CATEGORIES.includes(category)) {
           return sendJson(res, 400, { error: "无效的信用账户类型" });
@@ -574,7 +595,7 @@ export async function handleApiRequest(req, res, urlObj) {
       const now = getNowTimestampString();
 
       if (method === "POST" || method === "PUT") {
-        const body = await readJsonBody(req);
+        const body = keyedBody ?? await readJsonBody(req);
         const { category } = body, id = Number(body.id);
         if (!VALID_FUND_CATEGORIES.includes(category)) throw new Error("无效的资金账户类型");
         const name = String(body.name ?? "").trim();
@@ -664,7 +685,7 @@ export async function handleApiRequest(req, res, urlObj) {
 
     // 9.4 批量导入股票 / 场内 ETF / 支付宝公募基金（一次查行情并批量入库）
     if (pathname === "/api/fund-accounts/batch" && method === "POST") {
-      const body = await readJsonBody(req);
+      const body = keyedBody ?? await readJsonBody(req);
       const category = body.category === "stock" ? "stock" : body.category === "fund" ? "fund" : "";
       if (!category) {
         return sendJson(res, 400, { error: "批量导入仅支持股票/ETF（stock）或支付宝基金（fund）" });
@@ -787,7 +808,7 @@ export async function handleApiRequest(req, res, urlObj) {
 
     if (["/api/wool-records", "/api/stockpile-items"].includes(pathname) && ["POST","PUT","DELETE"].includes(method)) {
       const body = method === "DELETE" ? { id: searchParams.get("id"), revision: Number(searchParams.get("revision")) }
-        : await readJsonBody(req);
+        : keyedBody ?? await readJsonBody(req);
       return sendJson(res, 200, await saveItem(user.id, pathname === "/api/wool-records", body, method));
     }
     if (pathname === "/api/item-events" && ["POST","DELETE"].includes(method)) {
@@ -800,9 +821,9 @@ export async function handleApiRequest(req, res, urlObj) {
       const now = getNowTimestampString();
 
       if (method === "POST") {
-        const body = await readJsonBody(req);
+        const body = keyedBody ?? await readJsonBody(req);
         const expenseDate = String(body.expense_date ?? "").trim();
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(expenseDate)) {
+        if (!validDate(expenseDate)) {
           return sendJson(res, 400, { error: "请选择有效的消费日期" });
         }
         const category = body.category;
@@ -830,7 +851,7 @@ export async function handleApiRequest(req, res, urlObj) {
         const id = Number(body.id);
         if (!id) return sendJson(res, 400, { error: "缺少消费记录 ID" });
         const expenseDate = String(body.expense_date ?? "").trim();
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(expenseDate)) {
+        if (!validDate(expenseDate)) {
           return sendJson(res, 400, { error: "请选择有效的消费日期" });
         }
         const category = body.category;
@@ -922,7 +943,10 @@ export async function handleApiRequest(req, res, urlObj) {
         });
       }
       if (format === "csv") {
-        const payload = await getDashboardPayload(user);
+        const db = await getDb();
+        // Materialize pending cycles before taking the export watermark.
+        await ensureRecurring(db, user.id);
+        const { payload } = await readExportSnapshot(db, user, "账本已变化，请重新导出 CSV");
         const lines = [];
         lines.push("# 每日资产快照");
         lines.push(
@@ -1109,7 +1133,7 @@ export async function handleApiRequest(req, res, urlObj) {
     if (method === "POST" && (pathname === "/api/import" || pathname.startsWith("/api/import/"))) {
       const direct = pathname === "/api/import";
       const action = direct ? (searchParams.get("preview") === "1" ? "inspect" : "direct") : pathname.slice(12);
-      const input = await readJsonBody(req, direct ? MAX_RESTORE_BYTES : MAX_PART_BODY);
+      const input = keyedBody ?? await readJsonBody(req, direct ? MAX_RESTORE_BYTES : MAX_PART_BODY);
       return sendJson(res, 200, await importBackup(await getDb(), user, action, input, direct));
     }
 
