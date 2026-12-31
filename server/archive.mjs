@@ -1,3 +1,4 @@
+import { problem } from "./messages.mjs";
 import { createHash } from "node:crypto";
 import { getDb } from "./db.mjs";
 import { cleanRestoreUploads } from "./restore-schema.mjs";
@@ -7,7 +8,6 @@ import { stockTotals } from "./items.mjs";
 import { syncUserMarketAccounts } from "./market.mjs";
 
 export const shift = (day,n) => new Date(Date.parse(day) + n * 86400000).toISOString().slice(0,10);
-export const originNames = { checkin:"真实盘点", copy:"当前值复制", backfill:"事后补录", unknown:"来源未知" };
 const fields = ["total_funds_cents","total_debt_cents","stockpile_cost_cents","stockpile_market_cents",
   "stockpile_value_cents","stockpile_mode_used","net_worth_cents","daily_investment_pnl_cents",
   "wool_daily_balance_cents","daily_expense_cents","daily_income_cents","detail_json","note","updated_at","origin"];
@@ -83,9 +83,9 @@ export async function revised(db,user,rows) {
 
 function manualAmounts(body) {
   const values = ["funds","debt","cost","market"].map(key => planMoney(body[key+"_yuan"]));
-  if (!["cost","market"].includes(body.mode)) throw Error("请选择补录时的库存口径");
+  if (!["cost","market"].includes(body.mode)) throw problem("archive.valuation");
   const active = values[body.mode === "cost" ? 2 : 3];
-  if (!Number.isSafeInteger(values[0]-values[1]+active)) throw Error("补录净资产超出范围");
+  if (!Number.isSafeInteger(values[0]-values[1]+active)) throw problem("archive.range");
   return [...values,active,body.mode,values[0]-values[1]+active];
 }
 
@@ -96,7 +96,7 @@ export async function snapshotBatch(db,user,day,method,body = {}) {
   const auto = method === "auto", backfill = method === "manual" && body.origin === "backfill";
   const origin = backfill ? "backfill" : method === "checkin" ? "checkin" : "copy";
   if (!validDate(day) || day > getLocalDateString() || (method !== "manual" && day !== getLocalDateString()))
-    throw Error("只能归档今天，往日请在历史页明确补录或复制");
+    throw problem("archive.today");
   const note = String(body.note ?? "").trim();
   const pg = db.dialect === "postgres";
   const obj = pg ? "json_build_object" : "json_object";
@@ -149,7 +149,7 @@ export async function snapshotBatch(db,user,day,method,body = {}) {
     FROM flow${from} WHERE ${auto ? "NOT EXISTS (SELECT 1 FROM archive_runs WHERE user_id=? AND archive_date=? AND status='deleted')" : "1=1"}
     ON CONFLICT(user_id,snapshot_date) DO ${auto ? "NOTHING" :
       "UPDATE SET first_json=COALESCE(daily_snapshots.first_json,"+first+"),revision=daily_snapshots.revision+1,"+update.join(",")}`;
-  if (method !== "manual" && day !== getLocalDateString()) throw Error("已跨日，请刷新后再盘点");
+  if (method !== "manual" && day !== getLocalDateString()) throw problem("archive.refreshCheck");
   const saved = outcome(user,day,method,"saved");
   return auto ? [lock(user),saved,{sql,params},repair(user,day)] :
     [lock(user),{sql,params},repair(user,day),saved];
@@ -161,7 +161,7 @@ export async function captureSnapshotForDate(user,day,note,options={}) {
   // A lost response must not turn a retry into an extra revision. Check-in
   // identifiers cannot contain a colon, so the two receipt keys are disjoint.
   const key = options.batch_id;
-  if (key != null && !validKey(key)) throw Error("归档编号无效");
+  if (key != null && !validKey(key)) throw problem("archive.id");
   const fingerprint = key && createHash("sha256").update(JSON.stringify([
     day,note,options.origin,options.mode,options.funds_yuan,options.debt_yuan,options.cost_yuan,options.market_yuan,
   ])).digest("hex");
@@ -172,7 +172,7 @@ export async function captureSnapshotForDate(user,day,note,options={}) {
     return Boolean(r);
   };
   if (key && await replay()) return false;
-  if (options.posted_on != null && options.posted_on !== getLocalDateString()) throw Error("已跨日，请刷新后再归档");
+  if (options.posted_on != null && options.posted_on !== getLocalDateString()) throw problem("archive.refresh");
   const statements = await snapshotBatch(db,user.id,day,method,{...options,note});
   if (key) statements.push({sql:"INSERT INTO checkin_receipts(user_id,batch_id,fingerprint,changed) VALUES (?,?,?,1)",
     params:[user.id,"snapshot:"+key,fingerprint]});
@@ -194,7 +194,7 @@ export async function recordFailure(db,user,day,method) {
 }
 
 export async function runAutoDailySnapshots(day = getLocalDateString()) {
-  if (day !== getLocalDateString()) throw Error("自动归档只允许北京时间当天，停机期间的余额无法推断");
+  if (day !== getLocalDateString()) throw problem("archive.auto");
   const db = await getDb();
   await cleanRestoreUploads(db);
   const users = await db.all("SELECT id FROM users ORDER BY id");
@@ -205,7 +205,7 @@ export async function runAutoDailySnapshots(day = getLocalDateString()) {
         const existing = await db.get(`SELECT 1 AS cnt FROM daily_snapshots WHERE user_id=? AND snapshot_date=?
           UNION ALL SELECT 1 FROM archive_runs WHERE user_id=? AND archive_date=? AND status='deleted'`,[user.id,day,user.id,day]);
         if (existing) { result.skipped++; break; }
-        if (day !== getLocalDateString()) throw Error("归档已跨日");
+        if (day !== getLocalDateString()) throw problem("archive.midnight");
         if (!attempt) await syncUserMarketAccounts(user.id,{skipCache:true}).catch(() => {});
         const saved = await captureSnapshotForDate(user,day,"",{isAuto:true});
         result[saved ? "saved" : "skipped"]++;

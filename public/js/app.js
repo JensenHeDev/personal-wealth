@@ -1,5 +1,7 @@
-import { initPwa } from "./pwa.js";
-import { dashboardUrl, readDashboardPage, invalidatePages, clearDashboardHistory,
+import { applyMessages, initLanguage } from "./language.js";
+import { currentLanguage, t, translator } from "./i18n.js";
+import { initPwa, renderInstallOption } from "./pwa.js";
+import { dashboardUrl, readDashboardPage, invalidatePages, clearDashboardHistory, pendingFilter,
   preparedDashboard, prepareNavigation } from "./pages.js";
 import { dashboardLoaded, initSync, ledgerSession, renderSync, resetSync } from "./sync.js";
 import { createLedgerHost } from "./ledger-host.js";
@@ -23,15 +25,15 @@ import { renderStockpileTab } from "./views/stockpile.js";
 import { renderWoolTab } from "./views/wool.js";
 
 const tabs = [
-  ["overview","财务总览","navOverview",renderOverviewTab,"总览"],
-  ["accounts","资金与负债","navAccounts",renderAccountsTab,"账户"],
-  ["expenses","日常收支","navExpenses",renderExpensesTab,"收支"],
-  ["bills","账单与计划","calendar",renderBillsTab,"账单"],
-  ["wool","薅羊毛","navWool",renderWoolTab,"羊毛"],
-  ["stockpile","囤货估值","navStockpile",renderStockpileTab,"囤货"],
-  ["history","资产快照","history",renderArchive],
-  ["flow","资金流向","flow",renderFlow],
-  ["review","财务复盘","budget",renderReview],
+  ["overview","nav.overview","navOverview",renderOverviewTab,"short.overview"],
+  ["accounts","nav.accounts","navAccounts",renderAccountsTab,"short.accounts"],
+  ["expenses","nav.expenses","navExpenses",renderExpensesTab,"short.expenses"],
+  ["bills","nav.bills","calendar",renderBillsTab,"short.bills"],
+  ["wool","nav.wool","navWool",renderWoolTab,"short.wool"],
+  ["stockpile","nav.stockpile","navStockpile",renderStockpileTab,"short.stockpile"],
+  ["history","nav.history","history",renderArchive],
+  ["flow","nav.flow","flow",renderFlow],
+  ["review","nav.review","budget",renderReview],
 ];
 const tabByKey = key => tabs.find(t => t[0] === key);
 const routeKeys = tabs.map(([key]) => key);
@@ -103,9 +105,9 @@ async function loadDashboard({id:requestId, controller, tab, period}, delay, reu
     }
     const payload = await readDashboardPage(tab, url, current, controller.signal, delay, reuse);
     if (!current()) return false;
-    if (controller.signal.aborted) throw Error("请求超时");
+    if (controller.signal.aborted) throw Error(t("nav.timeout"));
     if (state.dashboard && payload.user.id !== state.dashboard.user.id) {
-      throw Object.assign(Error("账本已切换"), {status:401});
+      throw Object.assign(Error(t("nav.changed")), {status:401});
     }
     // Keep the already interactive DOM, including any focus or filter edits,
     // when the server confirms the exact snapshot displayed on the first frame.
@@ -123,8 +125,8 @@ async function loadDashboard({id:requestId, controller, tab, period}, delay, reu
       closeModal(true);
       render();
     } else {
-      const message = controller.signal.aborted ? "加载超时，请检查网络后重试" :
-        !navigator.onLine || err instanceof TypeError ? "暂时无法连接账本，请检查网络后重试" : err.message;
+      const message = controller.signal.aborted ? t("nav.slow") :
+        !navigator.onLine || err instanceof TypeError ? t("nav.offline") : err.message;
       if (destination) {
         destination.error = message;
         renderDestination();
@@ -132,7 +134,7 @@ async function loadDashboard({id:requestId, controller, tab, period}, delay, reu
         const note = document.createElement("div");
         note.id = "refresh-error";
         note.setAttribute("role","alert");
-        note.innerHTML = '<span>更新失败，当前显示上次数据</span><button type="button" class="btn btn-secondary" id="retry-tab">重试</button>';
+        note.innerHTML = `<span>${t("nav.previous")}</span><button type="button" class="btn btn-secondary" id="retry-tab">${t("nav.retry")}</button>`;
         note.querySelector("button").onclick = () => refreshDashboard(tab, period);
         document.getElementById("tab-content").before(note);
       } else {
@@ -223,8 +225,8 @@ async function handleNativeAction(action, payload) {
       const button = document.getElementById("btn-save-snapshot");
       if (!button || button.disabled) return;
       const confirmed = await confirmDialog({
-        title:button.title + "？", message:"将当前账本的资产余额记入今日快照。",
-        confirmText:"保存快照", danger:false,
+        title:button.title + (currentLanguage() === "en" ? "?" : "？"), message:t("nav.snapshotConfirm"),
+        confirmText:t("nav.snapshotSave"), danger:false,
       });
       if (confirmed && owner === ledgerSession() && button.isConnected && !dialogOpen()) button.click();
     }
@@ -242,7 +244,7 @@ function renderAuthRoute() {
   activeRead = destination = null;
   appRoot.removeAttribute("aria-busy");
   resetSession();
-  document.title = "Personal Ledger · 个人资产仪表盘";
+  document.title = t("app.title");
   renderAuth();
 }
 
@@ -253,10 +255,16 @@ function render() {
 }
 
 function updateNavigation(tab) {
-  const title = tabByKey(tab)[1];
+  const title = t(tabByKey(tab)[1]);
   document.title = title + " · Personal Ledger";
   appRoot.querySelector(".workspace-title h1").textContent = title;
   for (const button of appRoot.querySelectorAll(".rail [data-tab], .phone-tabs button")) {
+    if (button.dataset.tab) {
+      const [,name,,,short] = tabByKey(button.dataset.tab);
+      button.title = t(name);
+      button.setAttribute("aria-label", t(name));
+      button.querySelector("span").textContent = t(button.closest(".phone-tabs") ? short : name);
+    }
     const selected = button.id === "more-pages" ? tabs.slice(4).some(([key]) => key === tab) : button.dataset.tab === tab;
     button.classList.toggle("selected", selected);
     if (selected) button.setAttribute("aria-current", "page");
@@ -271,16 +279,16 @@ function renderDestination() {
   delete el.dataset.view;
   el.innerHTML = error ?
     `<div class="tab-status"><p role="alert">${escapeHtml(error)}</p>
-      <button type="button" class="btn btn-secondary" id="retry-tab">重新加载</button></div>` :
-    `<div class="tab-status" role="status">正在加载${tabByKey(tab)[1]}…</div>`;
+      <button type="button" class="btn btn-secondary" id="retry-tab">${t("nav.reload")}</button></div>` :
+    `<div class="tab-status" role="status">${t("nav.loading", { page:t(tabByKey(tab)[1]) })}</div>`;
   if (error) el.querySelector("button").onclick = () => navigate(tab, period);
 }
 
-function mountTab() {
+function mountTab(selection) {
   cleanupViewEffects();
   const el = document.getElementById("tab-content");
   el.dataset.view = state.activeTab;
-  tabByKey(state.activeTab)[3](el);
+  tabByKey(state.activeTab)[3](el, selection);
 }
 
 function toggleMask() {
@@ -293,8 +301,8 @@ function updateControls() {
   const { metrics, today } = state.dashboard;
   const saved = metrics.hasTodaySnapshot;
   const snapshot = document.getElementById("btn-save-snapshot");
-  snapshot.innerHTML = glyph(saved ? "check" : "camera") + `<span>${saved ? "更新今日快照" : "记录今日快照"}</span>`;
-  snapshot.title = saved ? "更新今日快照" : "记录今日快照";
+  snapshot.innerHTML = glyph(saved ? "check" : "camera") + `<span>${saved ? t("nav.updateSnapshot") : t("nav.snapshot")}</span>`;
+  snapshot.title = saved ? t("nav.updateSnapshot") : t("nav.snapshot");
   snapshot.setAttribute("aria-label", snapshot.title);
   document.querySelector(".workspace-date").textContent = today.replaceAll("-", " / ");
 }
@@ -305,47 +313,48 @@ function renderMainApp() {
   document.documentElement.dataset.masked = String(state.masked);
   const { user } = state.dashboard;
   const nav = (a,b,phone = false) => tabs.slice(a,b).map(([key,name,icon,,short]) =>
-    `<button type="button" data-tab="${key}" title="${name}" aria-label="${name}">
-      ${glyph(icon)}<span>${phone ? short : name}</span></button>`).join("");
-  const button = (id,icon,label,extra = "") => `<button type="button" id="${id}" class="tool ${extra}" aria-label="${label}" title="${label}">${glyph(icon)}</button>`;
+    `<button type="button" data-tab="${key}" title="${t(name)}" aria-label="${t(name)}">
+      ${glyph(icon)}<span>${t(phone ? short : name)}</span></button>`).join("");
+  const button = (id,icon,key) => `<button type="button" id="${id}" class="tool" data-msg-aria-label="${key}" data-msg-title="${key}">${glyph(icon)}</button>`;
   appRoot.innerHTML = `<div class="workspace ${compact ? "rail-small" : ""}">
     <aside class="rail">
       <div class="rail-brand">${brand}<span>Personal Ledger</span></div>
-      <nav aria-label="主导航">
-        <small>我的账本</small>${nav(0,4)}
-        <small>专项账本</small>${nav(4,6)}
-        <small>资产分析</small>${nav(6)}
+      <nav data-msg-aria-label="nav.main">
+        <small data-msg="nav.ledger"></small>${nav(0,4)}
+        <small data-msg="nav.special"></small>${nav(4,6)}
+        <small data-msg="nav.analysis"></small>${nav(6)}
       </nav>
       <div class="rail-footer">
-        <button type="button" id="rail-toggle" title="${compact?"展开导航":"折叠导航"}" aria-label="${compact?"展开导航":"折叠导航"}">${glyph(compact?"expand":"collapse")}<span>折叠导航</span></button>
-        <button type="button" class="user-chip" id="user-settings" aria-label="账号与设置">
+        <button type="button" id="rail-toggle" data-msg-title="${compact?"nav.expand":"nav.collapse"}" data-msg-aria-label="${compact?"nav.expand":"nav.collapse"}">${glyph(compact?"expand":"collapse")}<span data-msg="nav.collapse"></span></button>
+        <button type="button" class="user-chip" id="user-settings" data-msg-aria-label="nav.account">
           <span class="initial">${state.masked ? "•" : escapeHtml([...user.username][0].toUpperCase())}</span>
-          <span>${state.masked ? "当前账本" : escapeHtml(user.username)}<small>账号与设置</small></span>${glyph("settings")}</button>
+          <span>${state.masked ? '<span data-msg="settings.current"></span>' : escapeHtml(user.username)}<small data-msg="nav.account"></small></span>${glyph("settings")}</button>
       </div>
     </aside>
     <div class="workspace-body">
       <header class="workspace-header">
         <div class="workspace-title">${brand}<h1 tabindex="-1"></h1><span class="workspace-date"></span></div>
         <div class="workspace-tools">
-          <button type="button" id="find-ledger" class="tool finder" aria-label="搜索账本与操作">${glyph("search")}<span>搜索</span><kbd>Ctrl K</kbd></button>
-          ${button("btn-toggle-theme",state.theme === "dark"?"sun":"moon",state.theme === "dark"?"切换浅色":"切换深色")}
-          ${button("btn-toggle-mask",state.masked?"eyeOff":"eye",state.masked?"显示金额":"隐藏金额")}
-          ${button("btn-open-settings","settings","偏好设置、数据备份与账号")}
+          <button type="button" id="find-ledger" class="tool finder" data-msg-aria-label="nav.find">${glyph("search")}<span data-msg="nav.search"></span><kbd>Ctrl K</kbd></button>
+          ${button("btn-toggle-theme",state.theme === "dark"?"sun":"moon",state.theme === "dark"?"nav.light":"nav.dark")}
+          ${button("btn-toggle-mask",state.masked?"eyeOff":"eye",state.masked?"nav.show":"nav.hide")}
+          ${button("btn-open-settings","settings","nav.preferences")}
         </div>
       </header>
       <div class="workspace-inner">
         <button type="button" id="ledger-sync" aria-live="polite" aria-haspopup="dialog"></button>
         <div class="workspace-actions">
-          <button class="btn btn-primary" id="add-anywhere">${glyph("plus")}记一笔</button>
-          <button class="btn btn-secondary" id="btn-quick-checkin" aria-label="快速盘点">${glyph("sliders")}<span>快速盘点</span></button>
+          <button class="btn btn-primary" id="add-anywhere">${glyph("plus")}<span data-msg="nav.add"></span></button>
+          <button class="btn btn-secondary" id="btn-quick-checkin" data-msg-aria-label="nav.checkin">${glyph("sliders")}<span data-msg="nav.checkin"></span></button>
           <button class="btn btn-secondary" id="btn-save-snapshot"></button>
         </div>
         <main class="page-container" id="tab-content"></main>
       </div>
-      <nav class="phone-tabs" aria-label="移动端主导航">${nav(0,4,true)}
-        <button type="button" id="more-pages" aria-haspopup="dialog">${glyph("menu")}<span>更多</span></button>
+      <nav class="phone-tabs" data-msg-aria-label="nav.mobile">${nav(0,4,true)}
+        <button type="button" id="more-pages" aria-haspopup="dialog">${glyph("menu")}<span data-msg="nav.more"></span></button>
       </nav>
     </div></div>`;
+  applyMessages(appRoot);
   appRoot.querySelectorAll("[data-tab]").forEach(btn => btn.onclick = () => navigate(btn.dataset.tab));
   // Chromium can consider a field visible even when the fixed phone navigation covers it.
   const phoneTabs = appRoot.querySelector(".phone-tabs");
@@ -373,7 +382,7 @@ function renderMainApp() {
   bind("find-ledger", openFinder);
   bind("more-pages", () => {
     modalRoot.innerHTML = `<div class="modal-backdrop" id="modal-bg"><section class="modal-panel page-menu">
-      <div class="modal-header"><h3 class="modal-title">更多账本与分析</h3><button class="tool" id="modal-close">${glyph("close")}</button></div>
+      <div class="modal-header"><h3 class="modal-title">${t("nav.morePages")}</h3><button class="tool" id="modal-close">${glyph("close")}</button></div>
       <div class="command-list">${nav(4)}</div></section></div>`;
     bindModalDismiss();
     modalRoot.querySelectorAll("[data-tab]").forEach(btn => {
@@ -393,7 +402,7 @@ function renderMainApp() {
       snapshotRequest ??= {origin:"copy",posted_on:day,snapshot_date:day,batch_id:newBusinessId()};
       await apiFetch("/api/snapshots", { method:"POST", body:snapshotRequest });
       snapshotRequest = null;
-      showToast(saved ? "已更新今日资产快照" : "已保存今日资产快照");
+      showToast(saved ? t("nav.updated") : t("nav.saved"));
       await refreshPage("history");
     } catch (err) {
       if (err.status) snapshotRequest = null;
@@ -410,9 +419,11 @@ function renderMainApp() {
 }
 
 function openFinder() {
-  const entries = tabs.map(([key,name,icon]) => [name,icon,()=>navigate(key)]);
-  entries.push(["记一笔收入或支出","plus",()=>openExpenseModal()], ["快速盘点","sliders",openQuickCheckinModal],
-    ["设置月度预算","budget",openBudgetModal], ["偏好设置与备份","settings",openSettingsModal]);
+  const alternate = translator(currentLanguage() === "en" ? "zh-CN" : "en");
+  const command = (key,icon,action) => [t(key),icon,action,alternate(key)];
+  const entries = tabs.map(([key,name,icon]) => command(name,icon,()=>navigate(key)));
+  entries.push(command("nav.record","plus",()=>openExpenseModal()), command("nav.checkin","sliders",openQuickCheckinModal),
+    command("nav.budget","budget",openBudgetModal), command("nav.backup","settings",openSettingsModal));
   for (const acc of state.dashboard.fundAccounts) {
     entries.push([[acc.name,acc.ticker].filter(Boolean).join(" · "),"wallet",()=>{
       state.accountsFundSearch = acc.name;
@@ -422,15 +433,17 @@ function openFinder() {
     }]);
   }
   modalRoot.innerHTML = `<div class="modal-backdrop" id="modal-bg"><section class="modal-panel command-panel">
-    <div class="modal-header"><h3 class="modal-title">搜索账本与操作</h3><button class="tool" id="modal-close">${glyph("close")}</button></div>
-    <input id="ledger-search" type="search" class="input" aria-label="搜索账本与操作" placeholder="输入页面、功能、资金账户或代码" autocomplete="off">
+    <div class="modal-header"><h3 class="modal-title">${t("nav.find")}</h3><button class="tool" id="modal-close">${glyph("close")}</button></div>
+    <input id="ledger-search" type="search" class="input" aria-label="${t("nav.find")}" placeholder="${t("nav.prompt")}" autocomplete="off">
     <div class="command-list"></div></section></div>`;
   bindModalDismiss();
   const input = document.getElementById("ledger-search");
   const list = modalRoot.querySelector(".command-list");
   const filter = () => {
-    const matched = entries.filter(([name]) => name.toLowerCase().includes(input.value.trim().toLowerCase()));
-    list.innerHTML = matched.map(([name,icon])=>`<button type="button">${glyph(icon)}${escapeHtml(name)}${glyph("arrow")}</button>`).join("") || '<p class="text-muted">未找到匹配的账户或操作</p>';
+    const query = input.value.trim().toLowerCase();
+    const matched = entries.filter(([name,,,alias]) =>
+      name.toLowerCase().includes(query) || alias?.toLowerCase().includes(query));
+    list.innerHTML = matched.map(([name,icon])=>`<button type="button">${glyph(icon)}${escapeHtml(name)}${glyph("arrow")}</button>`).join("") || `<p class="text-muted">${t("nav.empty")}</p>`;
     list.querySelectorAll("button").forEach((btn, i) => btn.onclick = () => { closeModal(true); matched[i][2](); });
   };
   input.oninput = e => { if (!e.isComposing) filter(); };
@@ -460,7 +473,7 @@ Object.assign(appActions, { render, renderMainApp, installDashboard, refreshDash
     try {
       await apiFetch("/api/settings", {method:"PATCH", body:{stockpile_valuation_mode:mode}});
       await refreshDashboard();
-      showToast(mode === "market" ? "已切换为当前估值" : "已切换为成本价");
+      showToast(mode === "market" ? t("nav.market") : t("nav.cost"));
     } catch(err) { showToast(err.message,true); }
   },
 });
@@ -494,7 +507,7 @@ window.addEventListener("popstate", () => {
 });
 initSync();
 function showRetry(err) {
-  appRoot.innerHTML = `<div class="boot-screen"><p>${escapeHtml(err.message)}</p><button class="btn btn-primary">重新连接</button></div>`;
+  appRoot.innerHTML = `<div class="boot-screen"><p>${escapeHtml(err.message)}</p><button class="btn btn-primary">${t("nav.reconnect")}</button></div>`;
   appRoot.querySelector("button").onclick = bootstrap;
 }
 
@@ -503,7 +516,9 @@ function updateThemeButton() {
   if (!button) return;
   const dark = state.theme === "dark";
   button.innerHTML = glyph(dark ? "sun" : "moon");
-  button.title = dark ? "切换浅色" : "切换深色";
+  const key = dark ? "nav.light" : "nav.dark";
+  button.dataset.msgTitle = button.dataset.msgAriaLabel = key;
+  button.title = t(key);
   button.setAttribute("aria-label", button.title);
 }
 window.addEventListener("ledger-theme-change", updateThemeButton);
@@ -527,5 +542,33 @@ async function bootstrap() {
   }
 }
 
+window.addEventListener("ledger-language-change", async () => {
+  if (!state.authenticated) document.title = t("app.title");
+  renderInstallOption();
+  clearDashboardHistory();
+  if (!state.dashboard || !state.authenticated) return;
+  // Preserve the open dialog and the underlying filter controls. Replace
+  // translated shell labels in place, without aborting pending writes.
+  updateNavigation(destination?.tab ?? state.activeTab);
+  updateControls();
+  updateThemeButton();
+  renderSync();
+  if (destination || state.activeTab === "review") return void refreshDashboard();
+  const tab = state.activeTab, owner = state.dashboard, language = currentLanguage();
+  for (let wait; (wait = pendingFilter(tab));) {
+    await wait;
+    if (destination || state.activeTab !== tab || state.dashboard !== owner || currentLanguage() !== language) return;
+  }
+  // Re-render only the tab. The dialog (including passwords and unsaved fields)
+  // lives outside this root. Keep local calendar selection and keyboard focus.
+  const restore = rememberFocus();
+  const selection = state.activeTab === "bills" ? {
+    month: document.getElementById("plan-month")?.value,
+    day: document.querySelector("#plan-rows [data-date][aria-pressed=true]")?.dataset.date,
+  } : undefined;
+  mountTab(selection);
+  restore();
+});
+initLanguage(showToast);
 bootstrap();
 initPwa();

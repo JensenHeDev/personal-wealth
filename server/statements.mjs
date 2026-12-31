@@ -1,3 +1,4 @@
+import { problem } from "./messages.mjs";
 import { createHash } from "node:crypto";
 import { appendJournal, changeAccount, deltas, expenseCategories } from "./cash.mjs";
 import { getDb } from "./db.mjs";
@@ -23,14 +24,14 @@ const insertRow = (user, r) => ({
 function prepare(body, today) {
   const { rows, batch_id, source } = body;
   if (body.confirmed !== true || !sources.includes(source) || !Array.isArray(rows) || !rows.length || rows.length > 1000) {
-    throw new Error("请先核对并确认 1 至 1000 条收支");
+    throw problem("statement.confirm");
   }
   const keys = new Set(), lines = new Set(), similar = new Set();
   const totals = { expense: 0, income: 0 };
   return rows.map(r => {
     const { line_no, row_key, kind, posted_on, amount_cents, category, note, mode, match_count } = r;
     if (!positive(line_no) || !hashKey(row_key) || keys.has(row_key) || lines.has(line_no)) {
-      throw new Error("导入行号或交易标识无效、重复");
+      throw problem("statement.id");
     }
     keys.add(row_key);
     lines.add(line_no);
@@ -38,11 +39,11 @@ function prepare(body, today) {
         !expenseCategories.includes(category) || (kind === "income" && category !== "other") ||
         !["account", "stats"].includes(mode) || typeof note !== "string" || note.length > 200 || note.includes("\0") ||
         !Number.isSafeInteger(match_count) || match_count < 0 || !Number.isSafeInteger(totals[kind] + amount_cents)) {
-      throw new Error("第 " + line_no + " 行收支、金额、日期或匹配信息无效");
+      throw problem("statement.row", { line_no });
     }
     totals[kind] += amount_cents;
     const signature = [posted_on, kind, amount_cents].join("/");
-    if ((match_count || similar.has(signature)) && r.allow_similar !== true) throw new Error("请逐行确认疑似重复收支");
+    if ((match_count || similar.has(signature)) && r.allow_similar !== true) throw problem("statement.duplicates");
     similar.add(signature);
     const account = mode === "account";
     return { batch_id, line_no, row_key, match_count, transaction_id: txId(batch_id, line_no), active: 1,
@@ -70,15 +71,15 @@ async function postRows(db, statements, user, body, rows, reverse, today, now) {
     const { fund_id, credit_id } = linked[0];
     if ((fund_id !== null && !positive(fund_id)) || (credit_id !== null && !positive(credit_id)) ||
         !!fund_id === !!credit_id || linked.some(r => (credit_id && r.kind !== "expense") || (!reverse && r.posted_on !== today))) {
-      throw new Error("往日只可统计，今日请选择一个流水账户，信用账户仅适用于支出");
+      throw problem("statement.today");
     }
     const total = linked.reduce((sum, r) => sum + (credit_id ? deltas(r).debt : deltas(r).fund), 0);
     if (reverse && ((body.fund_id ?? null) !== fund_id || (body.credit_id ?? null) !== credit_id)) throw conflict();
     await changeAccount(db, statements, user, !!credit_id, credit_id || fund_id,
       credit_id ? body.credit_revision : body.fund_revision, reverse ? -total : total, false, now);
-  } else if (body.fund_id != null || body.credit_id != null) throw new Error("仅统计时请勿指定账户");
+  } else if (body.fund_id != null || body.credit_id != null) throw problem("statement.account");
   for (const r of rows) {
-    if (reverse && r.refunded_cents) throw new Error("本批有未撤销的退款，请先撤销相关退款");
+    if (reverse && r.refunded_cents) throw problem("statement.refunds");
     const { fund, debt } = deltas(r);
     appendJournal(statements, user, r, reverse, today, now, reverse ? -fund : fund, 0, reverse ? -debt : debt);
     if (!reverse) statements.push(insertRow(user, r));
@@ -87,7 +88,7 @@ async function postRows(db, statements, user, body, rows, reverse, today, now) {
 
 export async function saveStatement(user, body, reverse) {
   const db = await getDb(), id = body.batch_id;
-  if (!validKey(id)) throw new Error("无效的导入批次");
+  if (!validKey(id)) throw problem("statement.batch");
   const now = getNowTimestampString(), today = now.slice(0, 10);
   const rows = reverse ? null : prepare(body, today);
   const digest = reverse ? null : fingerprint(body.source, rows);
@@ -132,7 +133,7 @@ export async function saveStatement(user, body, reverse) {
 }
 
 export function validateStatements(data) {
-  const ensure = ok => { if (!ok) throw new Error("导入批次、行标识或关联流水不一致，已停止恢复"); };
+  const ensure = ok => { if (!ok) throw problem("backup.statements"); };
   const pending = new Map((data.cashTransactions ?? []).filter(t => t.transaction_id.startsWith("stmt:")).map(t => [t.transaction_id, t]));
   if (!(data.schemaVersion >= 8)) return ensure(!pending.size && data.statementBatches === undefined && data.statementRows === undefined);
   const today = getLocalDateString(), active = new Set(), groups = new Map();

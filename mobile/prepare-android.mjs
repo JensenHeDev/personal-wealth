@@ -1,4 +1,4 @@
-import { copyFileSync, readFileSync, writeFileSync, readdirSync } from "node:fs";
+import { copyFileSync, readFileSync, writeFileSync, readdirSync, mkdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 
@@ -35,6 +35,11 @@ if (!xml.includes("android.permission.POST_NOTIFICATIONS")) {
 writeFileSync(gradle, build);
 for (const name of ["MainActivity", "LedgerActions", "LedgerDocuments", "LedgerPolicy", "LedgerShell", "LedgerWindow"]) {
   copyFileSync(join(root, "android-src", name + ".java"), join(native, name + ".java"));
+}
+for (const locale of ["values", "values-zh"]) {
+  const dir = join(main, "res", locale);
+  mkdirSync(dir, { recursive: true });
+  copyFileSync(join(root, "android-src", locale, "ledger.xml"), join(dir, "ledger.xml"));
 }
 for (const folder of readdirSync(join(main, "res")).filter(name => /^mipmap-\w+dpi$/.test(name))) {
   for (const icon of ["ic_launcher", "ic_launcher_round", "ic_launcher_foreground"]) {

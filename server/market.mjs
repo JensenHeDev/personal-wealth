@@ -1,3 +1,4 @@
+import { problem, errorText, quoteText } from "./messages.mjs";
 import { fixed, valuation } from "../public/js/position.js";
 import { applyQuote } from "./investments.mjs";
 import { getDb } from "./db.mjs";
@@ -75,7 +76,7 @@ function setCachedQuote(cacheKey, value) {
 export function normalizeStockTicker(raw) {
   const cleaned = String(raw || "").trim().toLowerCase();
   if (!cleaned) {
-    throw new Error("请输入 6 位证券/ETF 代码（如 600519、510300 或 sh000300）");
+    throw problem("market.code");
   }
 
   let market = "";
@@ -109,7 +110,7 @@ export function normalizeStockTicker(raw) {
       market = "sz";
     }
   } else {
-    throw new Error(`证券代码格式无效「${raw}」：请输入 6 位数字或 sh/sz/bj 前缀`);
+    throw problem("market.stock", { raw });
   }
 
   return { prefixed: `${market}${code}`, code, market };
@@ -121,7 +122,7 @@ export function normalizeFundCode(raw) {
     .toLowerCase()
     .replace(/^(of|f_)/, "");
   if (!/^\d{6}$/.test(cleaned)) {
-    throw new Error(`基金代码格式无效「${raw}」：请输入 6 位公募基金代码（如 005827）`);
+    throw problem("market.fund", { raw });
   }
   return cleaned;
 }
@@ -536,7 +537,7 @@ export async function lookupMarketQuote(category, rawCode, { skipCache = false }
     const map = await fetchStockQuotes([norm.prefixed], { skipCache });
     const quote = map.get(norm.prefixed);
     if (!quote) {
-      throw new Error(`未查到证券「${rawCode}」的行情，请核对 6 位代码或稍后重试`);
+      throw problem("market.noStock", { rawCode });
     }
     return quote;
   }
@@ -545,18 +546,18 @@ export async function lookupMarketQuote(category, rawCode, { skipCache = false }
     const map = await fetchFundQuotes([code], { skipCache });
     const quote = map.get(code);
     if (!quote) {
-      throw new Error(`未查到基金「${rawCode}」的净值，请核对 6 位基金代码或稍后重试`);
+      throw problem("market.noFund", { rawCode });
     }
     return quote;
   }
-  throw new Error("仅股票与基金账户支持自动行情查询");
+  throw problem("market.type");
 }
 
 export function computeHoldingValuation(shares, quote) {
   return valuation(fixed(shares), quote);
 }
 
-export async function syncUserMarketAccounts(userId, { skipCache = false, revisions } = {}) {
+export async function syncUserMarketAccounts(userId, { skipCache = false, revisions, language } = {}) {
   const db = await getDb();
   const rows = await db.all(
     `SELECT * FROM fund_accounts
@@ -582,7 +583,7 @@ export async function syncUserMarketAccounts(userId, { skipCache = false, revisi
       stockNorms.set(r.id, norm);
       validStockPrefixed.push(norm.prefixed);
     } catch (err) {
-      failedItems.push({ id: r.id, name: r.name, ticker: r.ticker, status: "failed", reason: err.message });
+      failedItems.push({ id: r.id, name: r.name, ticker: r.ticker, status: "failed", reason: errorText(err, language) });
     }
   }
 
@@ -594,7 +595,7 @@ export async function syncUserMarketAccounts(userId, { skipCache = false, revisi
       fundNorms.set(r.id, code);
       validFundCodes.push(code);
     } catch (err) {
-      failedItems.push({ id: r.id, name: r.name, ticker: r.ticker, status: "failed", reason: err.message });
+      failedItems.push({ id: r.id, name: r.name, ticker: r.ticker, status: "failed", reason: errorText(err, language) });
     }
   }
 
@@ -610,15 +611,15 @@ export async function syncUserMarketAccounts(userId, { skipCache = false, revisi
     const quote = (r.category === "stock" ? stockQuotes : fundQuotes).get(key);
     const item = { id: r.id, name: r.name, ticker: key };
     try {
-      if (revisions && revisions[r.id] !== r.revision) throw new Error("持仓版本已变更，请刷新后核对");
-      if (!quote) throw new Error("行情源暂不可用");
-      if (quote.isStale && quote.staleReason.includes("920xxx")) throw new Error(quote.staleReason);
+      if (revisions && revisions[r.id] !== r.revision) throw problem("market.changed");
+      if (!quote) throw problem("market.offline");
+      if (quote.isStale && quote.staleReason.includes("920xxx")) throw problem("market.migrated");
       const val = await applyQuote(db, r, quote);
       items.push({ ...item, ...val, quoteName: quote.name, price: quote.price,
-        source: quote.source, sourceLabel: quote.sourceLabel, quoteTime: quote.quoteTime,
-        status: "synced", warning: quote.staleReason || "" });
+        source: quote.source, sourceLabel: quoteText(quote.sourceLabel, language), quoteTime: quote.quoteTime,
+        status: "synced", warning: quoteText(quote.staleReason, language) || "" });
     } catch (err) {
-      items.push({ ...item, status: "failed", reason: err.message });
+      items.push({ ...item, status: "failed", reason: errorText(err, language) });
     }
   }
 

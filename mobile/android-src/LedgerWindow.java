@@ -78,7 +78,7 @@ final class LedgerWindow extends FrameLayout {
         });
         addView(ledger, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
         loading = new ProgressBar(getContext());
-        loading.setContentDescription("正在连接账本");
+        loading.setContentDescription(getContext().getString(R.string.ledger_loading));
         addView(loading, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER));
         ViewGroup parent = (ViewGroup) settings.getParent();
         parent.addView(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);

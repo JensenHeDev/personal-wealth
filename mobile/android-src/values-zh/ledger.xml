@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ledger_settings">打开设置</string>
+    <string name="ledger_connection">连接设置</string>
+    <string name="ledger_checkin">快速盘点</string>
+    <string name="ledger_channel">账本提醒</string>
+    <string name="ledger_title">个人账本</string>
+    <string name="ledger_reminder">记得打开账本，完成今日记录。</string>
+    <string name="ledger_loading">正在连接账本</string>
+</resources>

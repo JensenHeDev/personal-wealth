@@ -1,3 +1,5 @@
+import { listenForTests } from "../tests/isolated-env.mjs";
+import { createAppServer } from "../server/index.mjs";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { BrowserWindow } from "electron";
@@ -7,14 +9,14 @@ import { attachConnection, attachLedger } from "./native.mjs";
 export async function checkNativeWindows({ main, connect, remote, origin }) {
   const fileUrl = new URL("./connect.html", import.meta.url).href;
   const windows = [];
-  function hidden(options, partition) {
+  function hidden(options, partition, allowed = origin) {
     const win = new BrowserWindow({
       show: false,
       webPreferences: { ...options.webPreferences, partition, backgroundThrottling: false },
     });
     windows.push(win);
     win.webContents.session.webRequest.onBeforeRequest(({ url }, callback) => {
-      callback({ cancel: !(url === fileUrl || url.startsWith(origin + "/") || url.startsWith("data:")) });
+      callback({ cancel: !(url === fileUrl || url.startsWith(allowed + "/") || url.startsWith("data:")) });
     });
     return win;
   }
@@ -41,16 +43,52 @@ export async function checkNativeWindows({ main, connect, remote, origin }) {
     const run = (script, gesture = false) => contents.executeJavaScript(script, gesture);
     let prompts = 0;
     let pickers = 0;
+    let savedPreference;
+    const language = { text: (zh, en) => savedPreference === "en" ? en : zh, read: () => savedPreference, write: value => { savedPreference = value; } };
     const menu = attachLedger(win, {
+      language,
       url: origin, local: true,
       Notification: { isSupported: () => true },
       dialog: {
-        showMessageBox: async () => { prompts++; return { response: 1 }; },
-        showOpenDialog: async () => { pickers++; return { canceled: true }; },
-        showSaveDialog: async () => { pickers++; return { canceled: true }; },
+        showMessageBox: async (_, options) => { assert.equal(options.buttons[0], "Allow"); prompts++; return { response: 1 }; },
+        showOpenDialog: async (_, options) => { assert.match(options.title, /Choose/); pickers++; return { canceled: true }; },
+        showSaveDialog: async (_, options) => { assert.match(options.title, /Save/); pickers++; return { canceled: true }; },
       },
     });
     await win.loadURL(origin);
+    const waitForPicker = `(async () => {
+      for (let i = 0; i < 200; i++) {
+        if (document.querySelector("#auth-language")) return true;
+        await new Promise(resolve => setTimeout(resolve,25));
+      }
+      return false;
+    })()`;
+    assert.equal(await run(waitForPicker),true);
+    await run(`const picker = document.querySelector("#auth-language");
+      picker.value = "en"; picker.dispatchEvent(new Event("change",{bubbles:true})); void 0`);
+    for (let i = 0; i < 100 && !savedPreference; i++) await new Promise(resolve => setTimeout(resolve,10));
+    assert.equal(savedPreference,"en");
+    // The next local launch uses another origin and a fresh storage partition.
+    const second = createAppServer();
+    await listenForTests(second);
+    try {
+      const next = "http://127.0.0.1:" + second.address().port;
+      const prefs = main.webPreferences;
+      const restarted = hidden({ webPreferences: { ...prefs,
+        additionalArguments: prefs.additionalArguments.map(arg =>
+          arg.startsWith("--ledger-origin=") ? "--ledger-origin=" + next : arg),
+      } }, "native-restarted", next);
+      attachLedger(restarted,{url:next,local:true,language,dialog:{},Notification:{isSupported:()=>false}});
+      await restarted.loadURL(next);
+      assert.equal(await restarted.webContents.executeJavaScript(waitForPicker),true);
+      assert.deepEqual(await restarted.webContents.executeJavaScript(
+        '[document.documentElement.lang, document.querySelector("#auth-language").value, localStorage.getItem("pw_language")]'
+      ),["en","en","en"]);
+      restarted.destroy();
+    } finally {
+      second.closeAllConnections();
+      await new Promise(resolve => second.close(resolve));
+    }
     const loadAdapter = `(async () => {
       window.adapter = await import(location.origin + "/js/platform/native.js");
       return adapter.getCapabilities();
@@ -109,6 +147,6 @@ export async function checkNativeWindows({ main, connect, remote, origin }) {
     assert.deepEqual(await cloud.webContents.executeJavaScript("legacy"), [["tab", "overview"]]);
     console.log("PASS  真实预加载与窗口 IPC、快捷操作和退订、拒绝、取消、导航隔离及无桥接回退");
   } finally {
-    for (const win of windows) win.destroy();
+    for (const win of windows) if (!win.isDestroyed()) win.destroy();
   }
 }

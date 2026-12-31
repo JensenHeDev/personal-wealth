@@ -1,9 +1,10 @@
+import { problem } from "./messages.mjs";
 import { getLocalDateString } from "./money.mjs";
 import { isInvestment, portfolio, quotes, validateEvent } from "./portfolio.mjs";
 import { decimal } from "../public/js/position.js";
 
 function ensure(ok) {
-  if (!ok) throw new Error("投资交易、持仓、成本或出入金关联不一致，已停止恢复");
+  if (!ok) throw problem("backup.investments");
 }
 
 export function validateInvestments(data) {

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ledger_settings">Settings</string>
+    <string name="ledger_connection">Connection</string>
+    <string name="ledger_checkin">Check balances</string>
+    <string name="ledger_channel">Ledger reminders</string>
+    <string name="ledger_title">Personal Ledger</string>
+    <string name="ledger_reminder">Open your ledger to finish today’s entries.</string>
+    <string name="ledger_loading">Connecting to your ledger</string>
+</resources>

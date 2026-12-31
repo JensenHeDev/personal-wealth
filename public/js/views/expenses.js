@@ -1,3 +1,4 @@
+import { t } from "../i18n.js";
 import { fetchPage } from "../pages.js";
 import { cashAction, cashRows } from "./cash.js";
 import { journalDefaults } from "../ledger.js";
@@ -57,10 +58,10 @@ export function renderExpensesTab(container) {
     const projectedDiff = budgetCents - projectedCents;
     budgetForecastHtml = `
       <div class="text-subtle num" style="font-size:12px;margin-top:6px;">
-        预计月底 ${formatMoney(projectedCents, { masked })} · ${
+        ${t("expenses.monthEndEstimate")} ${formatMoney(projectedCents, { masked })} · ${
           projectedDiff >= 0
-            ? `预计结余 <span style="color:var(--gain);">${formatMoney(projectedDiff, { masked })}</span>`
-            : `预计超支 <span class="text-loss">${formatMoney(Math.abs(projectedDiff), { masked })}</span>`
+            ? `${t("expenses.projectedSurplus")} <span style="color:var(--gain);">${formatMoney(projectedDiff, { masked })}</span>`
+            : `${t("expenses.projectedOverrun")} <span class="text-loss">${formatMoney(Math.abs(projectedDiff), { masked })}</span>`
         }
       </div>
     `;
@@ -69,14 +70,14 @@ export function renderExpensesTab(container) {
   const sortedCats = Object.entries(catSums).sort((a, b) => b[1] - a[1]);
   container.innerHTML = `
     <div class="notice-banner">
-      <span>往日补记只参与统计。账单收付请在「账单与计划」撤销。</span>
+      <span>${t("expenses.backdatedEntriesAffectStatisticsOnly")}</span>
       <div class="statement-tools">
-      <button type="button" class="btn btn-secondary btn-sm" id="btn-import-statement">导入账单</button>
+      <button type="button" class="btn btn-secondary btn-sm" id="btn-import-statement">${t("expenses.importStatement")}</button>
       <button type="button" class="btn btn-secondary btn-sm" id="btn-set-budget">
         ${icons.sliders} ${
     budgetCents > 0
-      ? `月度预算：${formatMoney(budgetCents, { masked })}`
-      : "设置月度预算"
+      ? `${t("expenses.monthlyBudget")}${formatMoney(budgetCents, { masked })}`
+      : t("nav.budget")
   }
       </button>
       </div>
@@ -86,32 +87,32 @@ export function renderExpensesTab(container) {
       <div class="card card-compact">
         <div class="text-muted" style="font-size:12px;">${escapeHtml(
           targetDay
-        )} 当日消费</div>
+        )} ${t("chart.dailySpending")}</div>
         <div class="metric-big num ${targetDayTotalCents > 0 ? "text-loss" : ""}">
           ${
             formatMoney(-targetDayTotalCents, { masked, showSign:targetDayTotalCents<0 })
           }
         </div>
         <div class="text-subtle num" style="font-size:12px;margin-top:4px;">
-          当日共记 ${targetDayCount} 笔
+          ${t("expenses.dayCount", {count:targetDayCount})}
         </div>
       </div>
 
       <div class="card card-compact">
         <div class="text-muted" style="font-size:12px;">${escapeHtml(
           activeMonth
-        )} 月度累计消费</div>
+        )} ${t("expenses.totalSpending")}</div>
         <div class="metric-big num ${selectedMonthTotalCents > 0 ? "text-loss" : ""}">
           ${formatMoney(selectedMonthTotalCents, { masked })}
         </div>
         <div class="text-subtle num" style="font-size:12px;margin-top:4px;">
-          日常日均 ${formatMoney(selectedMonthAvgCents, { masked })}/天（已剔除大额偶发）
+          ${t("expenses.dailyAverage")} ${formatMoney(selectedMonthAvgCents, { masked })}${t("expenses.dayExcludingLargeOneOffs")}
         </div>
       </div>
 
       <div class="card card-compact">
         <div class="text-muted" style="font-size:12px;display:flex;justify-content:space-between;">
-          <span>${escapeHtml(activeMonth)} 预算</span>
+          <span>${escapeHtml(activeMonth)} ${t("expenses.budget")}</span>
           ${
             budgetCents > 0 && !masked
               ? `<span class="num">${Math.round(
@@ -126,8 +127,8 @@ export function renderExpensesTab(container) {
               <div class="metric-big num ${budgetRemainingCents < 0 ? "text-loss" : ""}">
                 ${
                   budgetRemainingCents >= 0
-                    ? `剩余 ${formatMoney(budgetRemainingCents, { masked })}`
-                    : `超支 ${formatMoney(Math.abs(budgetRemainingCents), { masked })}`
+                    ? `${t("overview.remaining")} ${formatMoney(budgetRemainingCents, { masked })}`
+                    : `${t("expenses.overBy")} ${formatMoney(Math.abs(budgetRemainingCents), { masked })}`
                 }
               </div>
               <div class="util-bar" style="width:100%;height:6px;margin-top:9px;">
@@ -140,33 +141,33 @@ export function renderExpensesTab(container) {
             : `
               <div style="margin-top:10px;">
                 <button type="button" class="btn btn-secondary btn-sm" id="btn-empty-budget">
-                  设置当月预算
+                  ${t("expenses.setMonthlyBudget")}
                 </button>
               </div>
               <div class="text-subtle" style="font-size:12px;margin-top:8px;">
-                设好后超过 85% 自动红色预警
+                ${t("expenses.aRedWarningAppearsAbove")}
               </div>
             `
         }
       </div>
       <div class="card card-compact">
-        <div class="text-muted">${escapeHtml(activeMonth)} 月度收入</div>
+        <div class="text-muted">${escapeHtml(activeMonth)} ${t("expenses.income")}</div>
         <div class="metric-big num text-gain" id="cash-income">${formatMoney(incomeTotal, { masked })}</div>
-        <div class="text-subtle journal-posted">其中同步余额 ${formatMoney(incomePosted, { masked })}</div>
+        <div class="text-subtle journal-posted">${t("expenses.postedToBalances")} ${formatMoney(incomePosted, { masked })}</div>
       </div>
     </section>
 
     <section class="bento-charts-even">
       <div class="card card-compact">
         <div style="font-size:13.5px;font-weight:600;color:var(--ink);margin-bottom:14px;">
-          ${escapeHtml(activeMonth)} 消费分类构成
+          ${escapeHtml(activeMonth)} ${t("expenses.spendingByCategory")}
         </div>
         <div id="expense-donut-mount"></div>
       </div>
 
       <div class="card card-compact">
         <div style="font-size:13.5px;font-weight:600;color:var(--ink);margin-bottom:10px;">
-          近 14 天每日消费趋势
+          ${t("expenses.dailySpendingOver14Days")}
         </div>
         <div id="expense-bar-mount"></div>
       </div>
@@ -187,11 +188,11 @@ export function renderExpensesTab(container) {
   const expenseDonutMount = container.querySelector("#expense-donut-mount");
   if (expenseDonutMount) {
     renderDonutChart(expenseDonutMount, {
-      centerLabel: `${activeMonth} 支出`,
+      centerLabel: `${activeMonth} ${t("expenses.spending")}`,
       totalCents: selectedMonthTotalCents,
       masked,
       selectedKey: catFilter,
-      emptyText: `${activeMonth} 暂无消费记录，记一笔即可生成分类占比图。`,
+      emptyText: `${activeMonth} ${t("expenses.noSpendingYetAddAn")}`,
       segments: sortedCats.map(([cat, amt]) => ({
         key: cat,
         label: EXPENSE_CATEGORY_LABELS[cat] || cat,
@@ -237,13 +238,13 @@ export function renderExpensesTab(container) {
       if (type === "edit") return openExpenseModal(row);
       if (type !== "delete") return cashAction(type, row);
       if (!await confirmDialog({
-        title: "删除这笔消费记录？",
-        message: "删除后本月消费统计与预算进度将同步更新。",
-        confirmText: "确认删除",
+        title: t("expenses.deleteThisExpense"),
+        message: t("expenses.thisWillUpdateMonthlySpending"),
+        confirmText: t("expenses.delete"),
       })) return;
       try {
         await apiFetch("/api/expenses?id=" + row.id, { method: "DELETE" });
-        showToast("消费记录已删除");
+        showToast(t("expenses.expenseDeleted"));
         await appActions.refreshPage("expenses");
       } catch (err) { showToast(err.message, true); }
     },

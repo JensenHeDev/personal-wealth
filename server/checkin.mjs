@@ -1,3 +1,4 @@
+import { problem } from "./messages.mjs";
 import { snapshotBatch, recordFailure } from "./archive.mjs";
 import { createHash, randomUUID } from "node:crypto";
 import { appendMovement, expenseCategories, netDebt } from "./cash.mjs";
@@ -11,14 +12,14 @@ function reconciliation(row, input, credit, observed, today) {
   const { claim } = input;
   if (!diff) return null;
   if (!["missing", "adjustment"].includes(claim) || !Number.isSafeInteger(diff)) {
-    throw new Error("请将流水账户的差异认领为遗漏流水或余额调整");
+    throw problem("checkin.claim");
   }
-  if (claim === "missing" && credit && diff < 0) throw new Error("欠款减少请从原消费退款或登记还款，也可选择余额调整");
+  if (claim === "missing" && credit && diff < 0) throw problem("checkin.debt");
   const kind = claim === "adjustment" ? "adjustment" : diff < 0 || credit ? "expense" : "income";
   const category = kind === "expense" ? input.category ?? "other" : "other";
-  if (!expenseCategories.includes(category)) throw new Error("无效的消费分类");
+  if (!expenseCategories.includes(category)) throw problem("cash.category");
   const note = String(input.note ?? "").trim();
-  if (!note) throw new Error("请填写盘点差异说明");
+  if (!note) throw problem("checkin.reason");
   return { transaction_id: randomUUID(), kind, mode: "account", posted_on: today, amount_cents: Math.abs(diff),
     fund_id: credit ? null : row.id, credit_id: credit ? row.id : null, category, is_large: 0, note,
     claim, before_cents: before, observed_cents: observed };
@@ -27,7 +28,7 @@ function reconciliation(row, input, credit, observed, today) {
 export async function applyCheckin(userId, body) {
   const db = await getDb();
   const batchId = body.batch_id ?? randomUUID();
-  if (!validKey(batchId)) throw new Error("无效的盘点编号");
+  if (!validKey(batchId)) throw problem("checkin.id");
   // Receipts are local to this set of generated account IDs. An import resets
   // them, while the reconciliation evidence travels with the journal.
   const fingerprint = createHash("sha256").update(JSON.stringify(body, (_, value) =>
@@ -43,12 +44,12 @@ export async function applyCheckin(userId, body) {
   if (saved) return saved;
   const statements = [], guards = [], guardParams = [];
   const today = getLocalDateString(), now = getNowTimestampString();
-  if (body.posted_on != null && body.posted_on !== today) throw Error("已跨日，请刷新后核对盘点日期");
+  if (body.posted_on != null && body.posted_on !== today) throw problem("checkin.date");
   let changed = 0;
   try {
     for (const key of ["funds", "credits"]) {
       const rows = body[key] ?? [];
-      if (!Array.isArray(rows)) throw new Error("盘点清单格式有误");
+      if (!Array.isArray(rows)) throw problem("checkin.list");
       if (!rows.length) continue;
       const credit = key === "credits";
       const table = credit ? "credit_accounts" : "fund_accounts";
@@ -58,8 +59,8 @@ export async function applyCheckin(userId, body) {
         const row = existing.get(Number(input.id));
         if (!row) throw conflict();
         existing.delete(row.id);
-        if (row.investment_since) throw new Error("已开启投资交易，请在收益日历登记手工盘点单价");
-        if (row.ledger_since && input.revision == null) throw new Error("流水账户盘点需要最新版本，请刷新后核对");
+        if (row.investment_since) throw problem("checkin.price");
+        if (row.ledger_since && input.revision == null) throw problem("checkin.version");
         // Legacy clients can initialize untouched accounts only.
         if ((input.revision ?? 0) !== row.revision) throw conflict();
         const card = credit && row.category === "credit_card";
@@ -71,7 +72,7 @@ export async function applyCheckin(userId, body) {
         if (row.ledger_since) {
           const tx = reconciliation(row, input, credit, useRemaining ? rest : value, today);
           if (!tx) continue;
-          if (!body.batch_id || body.posted_on !== today) throw new Error("请刷新后确认本次盘点日期和编号");
+          if (!body.batch_id || body.posted_on !== today) throw problem("checkin.confirm");
           await appendMovement(db, statements, userId, tx, { [credit ? "credit_revision" : "fund_revision"]: row.revision }, false, today);
         } else {
           const invested = row.category === "stock" || row.category === "fund";
@@ -103,7 +104,7 @@ export async function applyCheckin(userId, body) {
     if (winner) return winner;
     if (body.saveSnapshot && statements.some(s => s.sql.includes("INSERT INTO daily_snapshots")) && error.status !== 409) {
       await recordFailure(db,userId,today,"checkin");
-      throw Error("盘点和快照未保存，请核对后重试");
+      throw problem("checkin.save");
     }
     throw error;
   }

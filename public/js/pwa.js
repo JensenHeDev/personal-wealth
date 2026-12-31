@@ -1,3 +1,5 @@
+import { t } from "./i18n.js";
+
 let installPrompt = null;
 let installed = false;
 let standalone;
@@ -19,15 +21,15 @@ export function renderInstallOption() {
   const hint = document.createElement("div");
   hint.className = "form-hint";
   hint.setAttribute("role", "status");
-  hint.textContent = "安装后，查看和记录收支仍需连接账本服务。";
+  hint.textContent = t("pwa.hint");
   if (!installPrompt) {
-    hint.textContent = "在 Safari 中点按“分享”，选择“添加到主屏幕”。" + hint.textContent;
+    hint.textContent = t("pwa.safari") + hint.textContent;
   } else {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "btn btn-secondary";
     button.style.minHeight = "44px";
-    button.textContent = "安装个人账本";
+    button.textContent = t("pwa.install");
     button.onclick = async () => {
       const prompt = installPrompt;
       if (!prompt || inApp()) return;
@@ -36,9 +38,9 @@ export function renderInstallOption() {
       try {
         await prompt.prompt();
         const { outcome } = await prompt.userChoice;
-        hint.textContent = outcome === "accepted" ? "请按系统提示完成安装。" : "已取消安装。";
+        hint.textContent = outcome === "accepted" ? t("pwa.accept") : t("pwa.cancel");
       } catch {
-        hint.textContent = "无法打开安装提示，请从浏览器菜单尝试安装。";
+        hint.textContent = t("pwa.failure");
       }
       button.remove();
       if (hint.isConnected && !host.hidden) {

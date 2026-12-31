@@ -1,3 +1,4 @@
+import { t } from "../i18n.js";
 import { accountName } from "./bills.js";
 import { templateActions } from "./templates.js";
 import { mountBudget, mountEntry } from "../components/ledger.js";
@@ -18,7 +19,7 @@ function openLedgerForm(mount, props, focus) {
   modalRoot.replaceChildren(host);
   const checkOwner = () => {
     if (!host.isConnected || userId !== state.dashboard?.user.id || session !== ledgerSession())
-      throw Error("账本已切换，请重新打开");
+      throw Error(t("entry.ledgerChangedReopenTheForm"));
   };
   const dispose = mount(host, {
     ...props, masked: state.masked,
@@ -67,9 +68,9 @@ export function openExpenseModal(existing = null, defaultDate = "") {
       active: () => !!session && session === ledgerSession() }),
     async confirmEntry(message) {
       const offline = !navigator.onLine;
-      const accepted = await confirmDialog({ title:offline ? "离线保存本机草稿" : "核对这笔收支",
-        message:offline ? "联网后仍需手动确认，当前不会写账。" + message : message,
-        confirmText:offline ? "仅存草稿" : "确认入账", danger:false });
+      const accepted = await confirmDialog({ title:offline ? t("forms.saveOfflineDraft") : t("forms.reviewTransaction"),
+        message:offline ? t("forms.youMustConfirmAfterReconnecting") + message : message,
+        confirmText:offline ? t("forms.saveDraftOnly") : t("forms.confirmPosting"), danger:false });
       return accepted ? (offline ? "draft" : "post") : "cancel";
     },
     transactionId: newBusinessId(), cardName: accountName, ...templateActions(),

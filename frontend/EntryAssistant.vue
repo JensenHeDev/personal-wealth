@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t as msg } from "../public/js/i18n.js";
 import { computed, ref, shallowRef, onMounted } from "vue";
 import { EXPENSE_CATEGORY_LABELS as categories } from "../public/js/format.js";
 import type { Assistant, Category, Draft, Preferences } from "./model";
@@ -23,7 +24,7 @@ function fill() {
     if (!result.fields) return;
     parsed.value = text.value;
     emit("apply", result.fields);
-  } catch { error.value = "账本已切换，请重新打开"; }
+  } catch { error.value = msg("entry.ledgerChangedReopenTheForm"); }
 }
 function edit(action: () => Preferences, message: string) {
   try {
@@ -38,51 +39,51 @@ function add() {
     const next = props.book.add(keyword.value, category.value);
     keyword.value = "";
     return next;
-  }, "已保存关键词");
+  }, msg("entry.keywordSaved"));
 }
 defineExpose({ pending });
 </script>
 
 <template>
-  <section class="entry-assist" aria-label="本机智能记账">
+  <section class="entry-assist" :aria-label="msg('entry.onDeviceSmartEntry')">
     <template v-if="parser">
-      <label class="form-label" for="entry-sentence">用一句话记收支</label>
+      <label class="form-label" for="entry-sentence">{{ msg("entry.describeOneTransaction") }}</label>
       <div class="assist-line">
         <PrivateField v-model="text" :masked="masked" class="input" id="entry-sentence" name="sentence"
-          placeholder="如昨天午餐花了三十五块六" :spellcheck="false" aria-describedby="parse-status"
+          :placeholder="msg('entry.eGSpent3560')" :spellcheck="false" aria-describedby="parse-status"
           :aria-invalid="!!error" @input="error = ''" @keydown.enter.prevent="!$event.isComposing && fill()" />
-        <button type="button" class="btn btn-secondary" id="parse-entry" @click="fill">填入表单</button>
+        <button type="button" class="btn btn-secondary" id="parse-entry" @click="fill">{{ msg("entry.fillForm") }}</button>
       </div>
       <p id="parse-status" role="status" :class="{ 'text-loss': error }">
-        {{ error || (pending ? "原句未填入。请重新识别或清空原句后手填。" : parsed && text
-          ? "已填入，请在下方核对或修改。重新填入会重置账户和分类。"
-          : "仅在本机识别一笔。填入会替换下方内容，默认仅统计。") }}
+        {{ error || (pending ? msg("entry.sentenceNotAppliedTryAgain") : parsed && text
+          ? msg("entry.reviewOrEditTheForm")
+          : msg("entry.oneTransactionIsParsedOn")) }}
       </p>
     </template>
-    <p v-else role="status">{{ parser === null ? "本机未加载中文解析器，请手填收支。填写备注后可查看分类建议。" : "正在加载本机解析器…" }}</p>
-    <p v-if="prefs.unavailable" role="alert">无法读取本机规则，请手选分类。原有规则未改动。</p>
+    <p v-else role="status">{{ parser === null ? msg("entry.theLocalParserIsUnavailable") : msg("entry.loadingOnDeviceParser") }}</p>
+    <p v-if="prefs.unavailable" role="alert">{{ msg("entry.couldNotReadLocalRules") }}</p>
     <details v-else>
-      <summary>分类规则与纠错 · {{ prefs.rows.length }} 条</summary>
-      <p>仅存此浏览器的当前账本，退出后保留。相同关键词会覆盖。整条备注纠错优先，手选仅影响本次。</p>
+      <summary>{{ msg("entry.categoryRulesAndCorrections") }} {{ prefs.rows.length }} {{ msg("review.entries") }}</summary>
+      <p>{{ msg("entry.rulesStayInThisBrowser") }}</p>
       <div class="assist-keyword">
-        <PrivateField v-model="keyword" :masked="masked" class="input" id="assist-keyword" aria-label="备注关键词"
-          :spellcheck="false" placeholder="备注关键词" @keydown.enter.prevent="!$event.isComposing && add()" />
-        <select v-model="category" class="select" aria-label="规则分类" id="assist-category">
+        <PrivateField v-model="keyword" :masked="masked" class="input" id="assist-keyword" :aria-label="msg('entry.noteKeyword')"
+          :spellcheck="false" :placeholder="msg('entry.noteKeyword')" @keydown.enter.prevent="!$event.isComposing && add()" />
+        <select v-model="category" class="select" :aria-label="msg('entry.ruleCategory')" id="assist-category">
           <option v-for="(label, key) in categories" :key="key" :value="key">{{ label }}</option>
         </select>
-        <button type="button" class="btn btn-secondary" id="assist-add" @click="add">保存规则</button>
+        <button type="button" class="btn btn-secondary" id="assist-add" @click="add">{{ msg("entry.saveRule") }}</button>
       </div>
       <p role="status">{{ status }}</p>
-      <ul class="assist-list" aria-label="已保存的本机规则">
+      <ul class="assist-list" :aria-label="msg('entry.savedLocalRules')">
         <li v-for="(row, i) in prefs.rows" :key="row.type + row.text">
-          <span>{{ row.type === "note" ? "整条" : "包含" }}「{{ masked ? "••••" : row.text }}」 · {{ categories[row.category] }}</span>
+          <span>{{ row.type === "note" ? msg("entry.exact") : msg("entry.contains") }}「{{ masked ? "••••" : row.text }}」 · {{ categories[row.category] }}</span>
           <button type="button" class="text-action" :aria-pressed="row.enabled"
-            @click="edit(() => book.change(i, 'toggle'), row.enabled ? '已停用' : '已启用')">{{ row.enabled ? "停用" : "启用" }}</button>
-          <button type="button" class="text-action text-loss" @click="edit(() => book.change(i, 'delete'), '已删除')">删除</button>
+            @click="edit(() => book.change(i, 'toggle'), row.enabled ? msg('entry.disabled') : msg('entry.enabled'))">{{ row.enabled ? msg("entry.disable") : msg("entry.enable") }}</button>
+          <button type="button" class="text-action text-loss" @click="edit(() => book.change(i, 'delete'), msg('archive.deleted'))">{{ msg("accounts.delete") }}</button>
         </li>
       </ul>
     </details>
     <button v-if="prefs.canUndo" type="button" class="text-action" id="assist-undo"
-      @click="edit(() => book.undo(), '已撤销上次更改')">撤销上次规则或纠错</button>
+      @click="edit(() => book.undo(), msg('entry.lastChangeUndone'))">{{ msg("entry.undoLastRuleOrCorrection") }}</button>
   </section>
 </template>

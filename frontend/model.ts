@@ -1,3 +1,4 @@
+import { t as msg } from "../public/js/i18n.js";
 import { ledgerCents, amountError } from "../public/js/ledger.js";
 
 export type Kind = "expense" | "income" | "transfer" | "repayment";
@@ -78,39 +79,39 @@ export function entryCommand(d: Draft, db: Dashboard,
   const { fund, card, dest, pair, bills, bill } = accounts(d, db);
   const amount = ledgerCents(d.amount);
   if (amount === null) return { field: "amount_yuan", message: amountError() };
-  if (d.kind === "expense" && !d.category) return { field: "category", message: "请选择消费分类" };
+  if (d.kind === "expense" && !d.category) return { field: "category", message: msg("entry.chooseAnExpenseCategory") };
   const details = { amount_yuan: d.amount.trim(), note: d.note.trim(), category: d.category, is_large: d.large };
   if (d.source && !fund && !(d.kind === "expense" && card))
-    return { field: "fund_id", message: "原账户已变更，请重新选择余额处理方式" };
+    return { field: "fund_id", message: msg("entry.originalAccountChangedSelectBalance") };
   if (managing) {
-    if (pair || !d.title.trim()) return { field: "template_name", message: "请填写收支模板名称" };
+    if (pair || !d.title.trim()) return { field: "template_name", message: msg("entry.enterAPresetName") };
     return { url: "/api/entry-templates", method: selected ? "PUT" : "POST",
       body: { ...details, kind: d.kind, title: d.title.trim(), template_id: selected?.template_id ?? ids.templateId,
         revision: selected?.revision, fund_id: fund?.id, credit_id: card?.id },
-      message: "常用模板已保存，本次未记账" };
+      message: msg("entry.presetSavedNoTransactionPosted") };
   }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(d.date) || !Number.isFinite(Date.parse(d.date)) ||
       new Date(d.date).toISOString().slice(0, 10) !== d.date || (!ids.existing && d.date > db.today))
-    return { field: "expense_date", message: "请选择有效日期，未来收支请先登记计划" };
+    return { field: "expense_date", message: msg("entry.chooseAValidDateUse") };
   if (ids.existing) return { url: "/api/expenses", method: "PUT",
-    body: { ...details, id: ids.existing.id, expense_date: d.date }, message: "消费记录已更新" };
+    body: { ...details, id: ids.existing.id, expense_date: d.date }, message: msg("entry.expenseUpdated") };
   if ((pair || fund || card) && d.date !== db.today)
-    return { field: "expense_date", message: "往日补记仅统计，转账和还款请使用今天的日期" };
-  if (pair && !fund) return { field: "fund_id", message: "请选择已开启流水的转出账户" };
-  if (pair && !dest && !card) return { field: "target", message: "请选择另一个已开启流水的账户" };
+    return { field: "expense_date", message: msg("entry.backdatedEntriesAffectStatisticsOnlyLabel") };
+  if (pair && !fund) return { field: "fund_id", message: msg("entry.selectASourceAccountWith") };
+  if (pair && !dest && !card) return { field: "target", message: msg("entry.selectADifferentAccountWith") };
   if (bills.length && !bill && d.plan !== "none")
-    return { field: "plan_id", message: "请选择对应账单或单独还款" };
+    return { field: "plan_id", message: msg("entry.chooseABillOrA") };
   if (d.kind === "repayment" && d.plan && d.plan !== "none" && !bill)
-    return { field: "target", message: "原账单已变更，请重新选择还款账户" };
+    return { field: "target", message: msg("entry.billChangedReselectTheRepayment") };
   const month = d.date.slice(0, 7);
   if (bill && card && fund) return { url: "/api/bill-payments", method: "POST", month,
     body: { payment_id: ids.transactionId, mode: "account", amount_yuan: details.amount_yuan,
       plan_id: bill.plan_id, revision: bill.revision, fund_id: fund.id,
       fund_revision: fund.revision, credit_revision: card.revision },
-    message: "已还款并同步账单与余额" };
+    message: msg("entry.repaymentBillAndBalanceUpdated") };
   return { url: "/api/transactions", method: "POST", month,
     body: { ...details, transaction_id: ids.transactionId, kind: d.kind, posted_on: d.date,
       mode: fund || card ? "account" : "stats", fund_id: fund?.id, fund_revision: fund?.revision,
       credit_id: card?.id, credit_revision: card?.revision, to_fund_id: dest?.id, to_fund_revision: dest?.revision },
-    message: fund || card ? "已记账并同步余额" : "已记账，仅参与统计" };
+    message: fund || card ? msg("entry.entrySavedAndBalanceUpdated") : msg("entry.entrySavedForStatisticsOnly") };
 }

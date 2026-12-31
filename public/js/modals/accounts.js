@@ -1,3 +1,4 @@
+import { t } from "../i18n.js";
 import { decimal, fixed, valuation } from "../position.js";
 import { apiFetch, newBusinessId, resetModalRequestKey } from "../api.js";
 import {
@@ -16,7 +17,7 @@ import { appActions, state } from "../state.js";
 import { bindModalDismiss, bindSafeSubmit, closeModal, requestCloseModal, modalRoot, setModalDirty, showToast } from "../ui.js";
 
 export function openQuickCheckinModal() {
-  if (state.masked) return showToast("请先显示金额，再核对盘点差异", true);
+  if (state.masked) return showToast(t("forms.showAmountsToReviewDiscrepancies"), true);
   const { fundAccounts, creditAccounts, today } = state.dashboard;
   const batchId = newBusinessId();
 
@@ -24,7 +25,7 @@ export function openQuickCheckinModal() {
     <div class="modal-backdrop" id="modal-bg">
       <div class="modal-panel entry-panel wide">
         <div class="modal-header">
-          <h3 class="modal-title">每日快速盘点</h3>
+          <h3 class="modal-title">${t("forms.dailyBalanceCheck")}</h3>
           <button type="button" class="btn btn-ghost btn-sm" id="modal-close">${icons.close}</button>
         </div>
         <form id="quick-form">
@@ -48,19 +49,19 @@ export function openQuickCheckinModal() {
                     )})</span>
                   </div>
                   <div>
-                    <input class="input input-sm num" aria-label="${escapeHtml(f.name)} 实盘余额" data-qfund-bal="${
+                    <input class="input input-sm num" aria-label="${escapeHtml(f.name)} ${t("forms.actualBalance")}" data-qfund-bal="${
                       f.id
-                    }" value="${centsToInputYuan(f.balance_cents)}" placeholder="当前余额" />
+                    }" value="${centsToInputYuan(f.balance_cents)}" placeholder="${t("forms.currentBalance")}" />
                   </div>
                   <div>
                     ${
                       hasPnl
-                        ? `<input class="input input-sm num" aria-label="${escapeHtml(f.name)} 当日盈亏" data-qfund-pnl="${
+                        ? `<input class="input input-sm num" aria-label="${escapeHtml(f.name)} ${t("forms.dailyReturn")}" data-qfund-pnl="${
                             f.id
                           }" value="${centsToInputYuan(
                             f.daily_pnl_cents
-                          )}" placeholder="当日盈亏(可正负)" />`
-                        : `<span class="text-subtle" style="font-size:12px;padding-left:6px;">${f.ledger_since ? "流水 · 填实盘余额" : "无当日盈亏"}</span>`
+                          )}" placeholder="${t("forms.dailyReturnLabel")}" />`
+                        : `<span class="text-subtle" style="font-size:12px;padding-left:6px;">${f.ledger_since ? t("forms.postingEnabledEnterActualBalance") : t("forms.noDailyReturn")}</span>`
                     }
                   </div>
                 </div>
@@ -68,18 +69,18 @@ export function openQuickCheckinModal() {
             };
             return `
               <div style="font-size:12px;font-weight:600;color:var(--muted);margin-bottom:8px;">
-                手动资金与现金账户（${manualFunds.length} 个 · 单位：元）
+                ${t("forms.manualAccounts")}${manualFunds.length} ${t("forms.accountsCny")}
               </div>
               <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:18px;">
                 ${
                   manualFunds.length > 0
                     ? manualFunds.map(renderQuickFundRow).join("")
-                    : `<div class="text-subtle" style="font-size:12px;">全部投资账户均已开启自动行情同步。</div>`
+                    : `<div class="text-subtle" style="font-size:12px;">${t("forms.allInvestmentAccountsUpdatePrices")}</div>`
                 }
               </div>
 
               <div style="font-size:12px;font-weight:600;color:var(--muted);margin-bottom:8px;">
-                信用付 / 负债（信用卡填云闪付剩余额度，花呗/白条填当前欠款 · 单位：元）
+                ${t("forms.creditAndDebtCnyFor")}
               </div>
               <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:16px;">
                 ${creditAccounts
@@ -97,35 +98,35 @@ export function openQuickCheckinModal() {
                             : ""
                         }
                         <span class="pill pill-neutral" style="padding:1px 6px;font-size:12px;margin-left:4px;">
-                          ${isCard ? "填剩余额度" : "填欠款"}
+                          ${isCard ? t("forms.enterAvailableCredit") : t("forms.enterDebt")}
                         </span>
                       </div>
                       <div>
                         ${
                           isCard
-                            ? `<input class="input input-sm num" aria-label="${escapeHtml(c.bank_or_platform)} 剩余额度" data-qcredit-rem="${
+                            ? `<input class="input input-sm num" aria-label="${escapeHtml(c.bank_or_platform)} ${t("forms.availableCredit")}" data-qcredit-rem="${
                                 c.id
                               }" data-qcredit-limit="${
                                 c.credit_limit_cents
                               }" value="${centsToInputYuan(
                                 c.remaining_limit_cents
-                              )}" placeholder="剩余可用额度" />`
-                            : `<input class="input input-sm num" aria-label="${escapeHtml(c.bank_or_platform)} 当前欠款" data-qcredit-debt="${
+                              )}" placeholder="${t("forms.availableToSpend")}" />`
+                            : `<input class="input input-sm num" aria-label="${escapeHtml(c.bank_or_platform)} ${t("accounts.outstanding")}" data-qcredit-debt="${
                                 c.id
                               }" value="${centsToInputYuan(
                                 c.current_debt_cents
-                              )}" placeholder="当前欠款" />`
+                              )}" placeholder="${t("accounts.outstanding")}" />`
                         }
                       </div>
                       <div class="text-subtle num" style="font-size:12px;padding-left:4px;" data-qcredit-preview="${
                         c.id
                       }">
                         ${
-                          isCard && c.ledger_since ? "流水 · 核对可用额度" : isCard
-                            ? `授信 ${formatMoney(c.credit_limit_cents)} → 欠款 <strong class="${
+                          isCard && c.ledger_since ? t("forms.postingEnabledCheckAvailableCredit") : isCard
+                            ? `${t("accounts.limit")} ${formatMoney(c.credit_limit_cents)} ${t("forms.debt")} <strong class="${
                                 c.current_debt_cents > 0 ? "text-loss" : ""
                               }">${formatMoney(c.current_debt_cents)}</strong>`
-                            : "直接计入欠款"
+                            : t("forms.addedToDebt")
                         }
                       </div>
                     </div>`;
@@ -137,9 +138,9 @@ export function openQuickCheckinModal() {
                 autoFunds.length > 0
                   ? `<details style="margin-bottom:14px;padding:10px 12px;border-radius:var(--radius-md);background:var(--surface-subtle);border:1px solid var(--border);">
                       <summary style="cursor:pointer;font-size:12.5px;font-weight:500;color:var(--ink-secondary);display:flex;align-items:center;justify-content:space-between;list-style:none;">
-                        <span>已开启自动行情同步的持仓（${autoFunds.length} 只，默认折叠 · 点击展开手动微调）</span>
+                        <span>${t("forms.linkedHoldings")}${autoFunds.length} ${t("forms.holdingsExpandToAdjust")}</span>
                         <button type="button" class="btn btn-secondary btn-sm" id="btn-quick-sync-market" style="padding:3px 9px;font-size:12px;">
-                          ${icons.refresh} 同步行情
+                          ${icons.refresh} ${t("forms.refreshPrices")}
                         </button>
                       </summary>
                       <div style="display:flex;flex-direction:column;gap:8px;margin-top:12px;">
@@ -153,14 +154,14 @@ export function openQuickCheckinModal() {
 
           <label style="display:flex;align-items:center;gap:8px;font-size:13px;color:var(--ink-secondary);cursor:pointer;">
             <input type="checkbox" id="quick-save-snap" checked />
-            <span>已核对账户，同时保存今日盘点快照（两项一起生效）</span>
+            <span>${t("forms.saveTodaysSnapshotWithThe")}</span>
           </label>
 
           <div id="modal-err" style="margin-top:10px;"></div>
 
           <div class="modal-footer">
-            <button type="button" class="btn btn-secondary" id="modal-cancel">取消</button>
-            <button type="submit" class="btn btn-primary">保存全部更新</button>
+            <button type="button" class="btn btn-secondary" id="modal-cancel">${t("dialog.cancel")}</button>
+            <button type="submit" class="btn btn-primary">${t("forms.saveAllChanges")}</button>
           </div>
         </form>
       </div>
@@ -175,20 +176,20 @@ export function openQuickCheckinModal() {
       ev.preventDefault();
       ev.stopPropagation();
       if ([...modalRoot.querySelectorAll("#quick-form input")].some(el => el.value !== el.defaultValue && el.type !== "checkbox")) {
-        showToast("请先保存盘点修改，再同步行情", true);
+        showToast(t("forms.saveYourChangesBeforeUpdating"), true);
         return;
       }
       quickSyncBtn.disabled = true;
-      quickSyncBtn.textContent = "同步中…";
+      quickSyncBtn.textContent = t("forms.updating");
       try {
         const res = await apiFetch("/api/market/sync", { method: "POST", body: { force: true, revisions: Object.fromEntries(fundAccounts.map(f=>[f.id,f.revision])) } });
-        showToast(`已同步 ${res.synced}/${res.total} 只持仓行情` + (res.failed ? " · 部分未更新，请核对" : ""), !!res.failed);
+        showToast(`${t("accounts.updatedLabel")} ${res.synced}/${res.total} ${t("accounts.quotes")}` + (res.failed ? ` ${t("forms.somePricesNeedReview")}` : ""), !!res.failed);
         await appActions.refreshDashboard();
         openQuickCheckinModal();
       } catch (err) {
         showToast(err.message, true);
         quickSyncBtn.disabled = false;
-        quickSyncBtn.innerHTML = `${icons.refresh} 同步行情`;
+        quickSyncBtn.innerHTML = `${icons.refresh} ${t("forms.refreshPrices")}`;
       }
     });
   }
@@ -201,11 +202,11 @@ export function openQuickCheckinModal() {
       const previewEl = modalRoot.querySelector(`[data-qcredit-preview="${id}"]`);
       if (!previewEl) return;
       if (remCents === null) {
-        previewEl.innerHTML = `授信 ${formatMoney(limitCents)} → 请输入剩余额度`;
+        previewEl.innerHTML = `${t("accounts.limit")} ${formatMoney(limitCents)} ${t("forms.enterAvailableCreditLabel")}`;
         return;
       }
       const debtCents = Math.max(0, limitCents - remCents);
-      previewEl.innerHTML = `授信 ${formatMoney(limitCents)} → 欠款 <strong class="${
+      previewEl.innerHTML = `${t("accounts.limit")} ${formatMoney(limitCents)} ${t("forms.debt")} <strong class="${
         debtCents > 0 ? "text-loss" : ""
       }">${formatMoney(debtCents)}</strong>`;
     });
@@ -220,18 +221,18 @@ export function openQuickCheckinModal() {
     const before = credit ? row.current_debt_cents - row.surplus_cents : row.balance_cents;
     if (credit && !card) {
       input.defaultValue = input.value = centsToInputYuan(before);
-      input.placeholder = "溢缴款填负数";
+      input.placeholder = t("forms.enterOverpaymentsAsNegativeValues");
     }
     const box = document.createElement("div");
     box.className = "checkin-diff";
     box.innerHTML = `<strong aria-live="polite"></strong>
-      <label>认领差异<select class="select" data-claim>
-        <option value="">请选择处理方式</option><option value="missing">遗漏流水</option>
-        <option value="adjustment">余额调整 · 不计收支</option>
+      <label>${t("forms.explainTheDifference")}<select class="select" data-claim>
+        <option value="">${t("forms.chooseAnAction")}</option><option value="missing">${t("forms.missingTransaction")}</option>
+        <option value="adjustment">${t("forms.balanceAdjustmentExcludeFromTransactions")}</option>
       </select></label>
-      <label data-category>消费分类<select class="select">${Object.entries(EXPENSE_CATEGORY_LABELS)
+      <label data-category>${t("entry.expenseCategory")}<select class="select">${Object.entries(EXPENSE_CATEGORY_LABELS)
         .map(([key, name]) => `<option value="${key}" ${key === "other" ? "selected" : ""}>${escapeHtml(name)}</option>`).join("")}</select></label>
-      <label>差异说明<input class="input" placeholder="如漏记午餐或结息差额" maxlength="160"></label>
+      <label>${t("forms.reasonForDifference")}<input class="input" placeholder="${t("forms.eGMissedLunchOr")}" maxlength="160"></label>
       <small></small>`;
     input.closest(".quick-checkin-row").after(box);
     const choice = box.querySelector("[data-claim]");
@@ -245,7 +246,7 @@ export function openQuickCheckinModal() {
       const diff = actual - before;
       if (credit) {
         const hint = modalRoot.querySelector(`[data-qcredit-preview="${row.id}"]`);
-        hint.textContent = amount == null ? "请填写实盘金额" : actual < 0 ? "溢缴款 " + formatMoney(-actual) : "欠款 " + formatMoney(actual);
+        hint.textContent = amount == null ? t("forms.enterTheActualAmount") : actual < 0 ? `${t("forms.overpayment")} ` + formatMoney(-actual) : `${t("accounts.debt")} ` + formatMoney(actual);
       }
       box.hidden = amount === null || !diff;
       choice.required = note.required = !box.hidden;
@@ -253,12 +254,12 @@ export function openQuickCheckinModal() {
       const onlyAdjust = credit && diff < 0;
       choice.options[1].disabled = onlyAdjust;
       if (onlyAdjust && choice.value === "missing") choice.value = "";
-      choice.options[1].textContent = expense ? "遗漏支出 · 计入消费" : "遗漏收入 · 计入收入";
-      box.querySelector("strong").textContent = (credit ? "账面欠款 " : "账面余额 ") + formatMoney(before) +
-        " → 实盘 " + formatMoney(actual) + " · 差额 " + formatMoney(diff, { showSign: true });
+      choice.options[1].textContent = expense ? t("forms.missingExpenseIncludeInSpending") : t("forms.missingIncomeIncludeInIncome");
+      box.querySelector("strong").textContent = (credit ? `${t("forms.recordedDebt")} ` : `${t("forms.recordedBalance")} `) + formatMoney(before) +
+        ` ${t("forms.actual")} ` + formatMoney(actual) + ` ${t("forms.difference")} ` + formatMoney(diff, { showSign: true });
       category.hidden = choice.value !== "missing" || !expense;
-      box.querySelector("small").textContent = onlyAdjust ? "若是还款或退款，请取消此项修改，从还款或原消费登记。"
-        : "将保留盘点前后金额与说明，可在收支明细撤销。";
+      box.querySelector("small").textContent = onlyAdjust ? t("forms.forRepaymentsOrRefundsCancel")
+        : t("forms.bothBalancesAndTheExplanation");
     }
     claims.set(row, () => box.hidden ? {} : { claim: choice.value, note: note.value, category: category.querySelector("select").value });
     input.addEventListener("input", update);
@@ -297,7 +298,7 @@ export function openQuickCheckinModal() {
         body: { funds, credits, saveSnapshot, batch_id: batchId, posted_on: today },
       });
       closeModal();
-      showToast(saveSnapshot ? "账户余额与今日快照已同步更新" : "账户余额已更新");
+      showToast(saveSnapshot ? t("forms.balancesAndTodaysSnapshotUpdated") : t("forms.balancesUpdated"));
       await appActions.refreshDashboard();
     } catch (err) {
       errEl.innerHTML = `<div class="error-box">${escapeHtml(err.message)}</div>`;
@@ -311,7 +312,7 @@ export function openQuickCheckinModal() {
               const detail = document.createElement("p");
               const actual = input.balance_yuan ?? input.current_debt_yuan ?? input.remaining_limit_yuan;
               const value = !credit ? row.balance_cents : input.remaining_limit_yuan != null ? row.remaining_limit_cents : row.current_debt_cents - row.surplus_cents;
-              detail.textContent = (row.name || row.bank_or_platform) + " · 本次输入 " + actual + " 元，最新值 " + formatMoney(value);
+              detail.textContent = (row.name || row.bank_or_platform) + ` ${t("forms.entered")} ` + actual + ` ${t("forms.cnyLatestValue")} ` + formatMoney(value);
               errEl.append(detail);
             }
           }
@@ -319,7 +320,7 @@ export function openQuickCheckinModal() {
         const reload = document.createElement("button");
         reload.type = "button";
         reload.className = "btn btn-secondary";
-        reload.textContent = "放弃本次修改，重新载入";
+        reload.textContent = t("forms.discardChangesAndReload");
         reload.onclick = async () => {
           if (await appActions.refreshDashboard()) openQuickCheckinModal();
         };
@@ -333,36 +334,36 @@ export function openQuickCheckinModal() {
 export function openFundModal(existing = null) {
   const isEdit = Boolean(existing);
   const cat = existing?.category || "debit_card";
-  const debitOptions = COMMON_BANKS.map((b) => `${b}储蓄卡`);
+  const debitOptions = COMMON_BANKS.map((b) => `${b}${t("seed.debit")}`);
 
   modalRoot.innerHTML = `
     <div class="modal-backdrop" id="modal-bg">
       <div class="modal-panel entry-panel">
         <div class="modal-header">
-          <h3 class="modal-title">${isEdit ? "编辑资金/理财账户" : "添加资金/理财账户"}</h3>
+          <h3 class="modal-title">${isEdit ? t("forms.editAccount") : t("forms.addAccount")}</h3>
           <button type="button" class="btn btn-ghost btn-sm" id="modal-close">${icons.close}</button>
         </div>
         ${
           !isEdit
             ? `<div class="segmented full" style="margin-bottom:16px;" role="tablist">
-                <button type="button" class="segmented-btn active" data-fund-mode="single">单条录入</button>
-                <button type="button" class="segmented-btn" data-fund-mode="batch">批量导入（基金 / 股票）</button>
+                <button type="button" class="segmented-btn active" data-fund-mode="single">${t("forms.singleAccount")}</button>
+                <button type="button" class="segmented-btn" data-fund-mode="batch">${t("forms.importFundsOrStocks")}</button>
               </div>`
             : ""
         }
         <form id="fund-form" class="form-grid">
           <div class="form-field">
-            <label class="form-label">账户类型</label>
+            <label class="form-label">${t("forms.accountType")}</label>
             <select class="select" name="category" id="fund-cat-select">
-              <option value="stock" ${cat === "stock" ? "selected" : ""}>股票账户</option>
-              <option value="fund" ${cat === "fund" ? "selected" : ""}>支付宝基金 / 基金</option>
-              <option value="debit_card" ${cat === "debit_card" ? "selected" : ""}>储蓄卡</option>
-              <option value="wechat_pay" ${cat === "wechat_pay" ? "selected" : ""}>微信零钱</option>
-              <option value="other" ${cat === "other" ? "selected" : ""}>其他现金账户</option>
+              <option value="stock" ${cat === "stock" ? "selected" : ""}>${t("seed.stock")}</option>
+              <option value="fund" ${cat === "fund" ? "selected" : ""}>${t("forms.alipayFunds")}</option>
+              <option value="debit_card" ${cat === "debit_card" ? "selected" : ""}>${t("seed.debit")}</option>
+              <option value="wechat_pay" ${cat === "wechat_pay" ? "selected" : ""}>${t("seed.wechat")}</option>
+              <option value="other" ${cat === "other" ? "selected" : ""}>${t("forms.otherCashAccount")}</option>
             </select>
           </div>
           <div class="form-field" id="fund-bank-select-wrap">
-            <label class="form-label">选择储蓄卡银行</label>
+            <label class="form-label">${t("forms.debitCardBank")}</label>
             <select class="select" id="fund-bank-select">
               ${debitOptions
                 .map(
@@ -374,26 +375,26 @@ export function openFundModal(existing = null) {
                 .join("")}
               <option value="__custom__" ${
                 existing?.name && !debitOptions.includes(existing.name) ? "selected" : ""
-              }>其他银行 / 自定义名称…</option>
+              }>${t("forms.otherBankCustomName")}</option>
             </select>
           </div>
           <div class="form-field" id="fund-name-input-wrap">
-            <label class="form-label">账户名称</label>
+            <label class="form-label">${t("forms.accountName")}</label>
             <input class="input" id="fund-name-input" value="${escapeHtml(
               existing?.name || ""
-            )}" placeholder="如：华泰证券、招行工资卡" />
+            )}" placeholder="${t("forms.eGBrokerageOrPayroll")}" />
           </div>
           <div class="form-field">
-            <label class="form-label">当前余额（元）</label>
+            <label class="form-label">${t("forms.currentBalanceCny")}</label>
             <input class="input num" name="balance_yuan" required value="${
               existing ? centsToInputYuan(existing.balance_cents) : "0"
             }" placeholder="0.00" />
           </div>
           <div class="form-field" id="fund-pnl-wrap">
-            <label class="form-label">当日盈亏（元，支持正负）</label>
+            <label class="form-label">${t("forms.dailyReturnCnyPositiveOr")}</label>
             <input class="input num" name="daily_pnl_yuan" id="fund-pnl-input" value="${
               existing ? centsToInputYuan(existing.daily_pnl_cents) : "0"
-            }" placeholder="如 320.50 或 -150" />
+            }" placeholder="${t("forms.eG32050Or")}" />
           </div>
           <div class="form-field full" id="fund-autosync-wrap" style="display:none;">
             <div class="auto-sync-panel">
@@ -401,29 +402,29 @@ export function openFundModal(existing = null) {
                 <input type="checkbox" id="fund-autosync-check" name="auto_sync" ${
                   Number(existing?.auto_sync) === 1 ? "checked" : ""
                 } />
-                <span>开启自动行情同步（A 股 / 场内 ETF / 支付宝公募基金）</span>
+                <span>${t("forms.updatePricesAutomaticallyForA")}</span>
               </label>
               <div class="text-subtle" style="font-size:12px;margin-top:4px;">
-                绑定 6 位代码与持仓股数/份额后，可同步市值。收益核算需要先在账户页确认期初。已开启交易的账户通过投资明细调整持仓。
+                ${t("forms.linkA6DigitTicker")}
               </div>
               <div id="fund-autosync-fields" style="display:none;margin-top:12px;">
                 <div class="form-grid">
                   <div class="form-field">
-                    <label class="form-label" id="fund-ticker-label" for="fund-ticker-input">证券 / ETF 代码</label>
+                    <label class="form-label" id="fund-ticker-label" for="fund-ticker-input">${t("forms.stockEtfTicker")}</label>
                     <div style="display:flex;gap:6px;">
                       <input class="input num" id="fund-ticker-input" name="ticker" value="${escapeHtml(
                         existing?.ticker || ""
-                      )}" placeholder="如 510300 / 600519" />
+                      )}" placeholder="${t("forms.eG510300600519")}" />
                       <button type="button" class="btn btn-secondary btn-sm" id="btn-lookup-quote" style="white-space:nowrap;">
-                        ${icons.search} 查价
+                        ${icons.search} ${t("forms.getPrice")}
                       </button>
                     </div>
                   </div>
                   <div class="form-field">
-                    <label class="form-label" id="fund-shares-label" for="fund-shares-input">持仓股数 / 份额</label>
+                    <label class="form-label" id="fund-shares-label" for="fund-shares-input">${t("forms.sharesUnits")}</label>
                     <input class="input num" id="fund-shares-input" name="shares" inputmode="decimal" value="${
                       existing?.shares_micros ? decimal(existing.shares_micros) : ""
-                    }" placeholder="如 1000" />
+                    }" placeholder="${t("forms.eG1000")}" />
                   </div>
                 </div>
                 <div id="quote-preview-mount"></div>
@@ -432,36 +433,36 @@ export function openFundModal(existing = null) {
           </div>
           <div id="modal-err" class="form-field full"></div>
           <div class="modal-footer" style="margin-top:6px;">
-            <button type="button" class="btn btn-secondary" id="modal-cancel">取消</button>
+            <button type="button" class="btn btn-secondary" id="modal-cancel">${t("dialog.cancel")}</button>
             ${
               !isEdit
-                ? `<button type="button" class="btn btn-secondary" id="btn-save-and-continue">保存并继续添加</button>`
+                ? `<button type="button" class="btn btn-secondary" id="btn-save-and-continue">${t("forms.saveAndAddAnother")}</button>`
                 : ""
             }
-            <button type="submit" class="btn btn-primary">保存账户</button>
+            <button type="submit" class="btn btn-primary">${t("forms.saveAccount")}</button>
           </div>
         </form>
         ${
           !isEdit
             ? `<form id="fund-batch-form" style="display:none;flex-direction:column;gap:12px;">
                 <div class="form-field">
-                  <label class="form-label">批量导入品类</label>
+                  <label class="form-label">${t("forms.importType")}</label>
                   <select class="select" name="batch_category" id="fund-batch-cat">
-                    <option value="fund" selected>支付宝基金 / 场外公募基金</option>
-                    <option value="stock">A 股股票 / 场内 ETF</option>
+                    <option value="fund" selected>${t("forms.alipayMutualFunds")}</option>
+                    <option value="stock">${t("forms.aSharesEtfs")}</option>
                   </select>
                 </div>
                 <div class="form-field">
-                  <label class="form-label">持仓清单（每行一条：6位代码 + 空格/逗号 + 持仓份额/股数）</label>
+                  <label class="form-label">${t("forms.oneHoldingPerLineEnter")}</label>
                   <textarea class="input num" id="fund-batch-text" rows="7" style="min-height:150px;resize:vertical;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;line-height:1.6;" placeholder="005827 15000&#10;161725 20000&#10;006479 6038.84"></textarea>
                   <div class="text-subtle" style="font-size:12px;margin-top:4px;">
-                    提交后将自动批量拉取最新净值/现价、自动匹配基金/股票名称并计算市值与当日盈亏，一次全部添加完毕。
+                    ${t("forms.theLatestPricesAndNames")}
                   </div>
                 </div>
                 <div id="batch-err"></div>
                 <div class="modal-footer" style="margin-top:4px;">
-                  <button type="button" class="btn btn-secondary" id="batch-cancel">取消</button>
-                  <button type="submit" class="btn btn-primary">一键查价并批量保存</button>
+                  <button type="button" class="btn btn-secondary" id="batch-cancel">${t("dialog.cancel")}</button>
+                  <button type="submit" class="btn btn-primary">${t("forms.getPricesAndSaveAll")}</button>
                 </div>
               </form>`
             : ""
@@ -483,7 +484,7 @@ export function openFundModal(existing = null) {
     for (const option of catSelect.options) option.disabled = ["stock", "fund"].includes(option.value);
     const hint = document.createElement("span");
     hint.className = "form-hint";
-    hint.textContent = "流水账户请通过收支或撤销调整余额";
+    hint.textContent = t("forms.useTransactionsOrReversalsTo");
     balanceInput.after(hint);
   }
   const pnlInput = document.getElementById("fund-pnl-input");
@@ -523,13 +524,13 @@ export function openFundModal(existing = null) {
     if (isInvest) {
       autoSyncFields.style.display = autoSyncCheck.checked ? "block" : "none";
       if (v === "fund") {
-        tickerLabel.textContent = "支付宝 / 公募基金代码（6位）";
-        tickerInput.placeholder = "如 005827 / 110011";
-        sharesLabel.textContent = "持仓份额";
+        tickerLabel.textContent = t("forms.alipayMutualFundCode6");
+        tickerInput.placeholder = t("forms.eG005827110011");
+        sharesLabel.textContent = t("forms.unitsHeld");
       } else {
-        tickerLabel.textContent = "A 股 / 场内 ETF 代码（6位）";
-        tickerInput.placeholder = "如 510300 / 600519";
-        sharesLabel.textContent = "持仓股数";
+        tickerLabel.textContent = t("forms.aShareEtfTicker6");
+        tickerInput.placeholder = t("forms.eG510300600519");
+        sharesLabel.textContent = t("forms.sharesHeld");
       }
     }
     if (v === "debit_card") {
@@ -552,11 +553,11 @@ export function openFundModal(existing = null) {
   lookupBtn.addEventListener("click", async () => {
     const code = tickerInput.value.trim();
     if (!code) {
-      showToast("请先输入 6 位证券或基金代码", true);
+      showToast(t("forms.enterA6DigitStock"), true);
       return;
     }
     lookupBtn.disabled = true;
-    lookupBtn.textContent = "查询中…";
+    lookupBtn.textContent = t("entry.searching");
     try {
       const cat = catSelect.value;
       const res = await apiFetch(
@@ -587,7 +588,7 @@ export function openFundModal(existing = null) {
       quotePreviewMount.innerHTML = `<div class="error-box" style="margin-top:8px;">${escapeHtml(err.message)}</div>`;
     } finally {
       lookupBtn.disabled = false;
-      lookupBtn.innerHTML = `${icons.search} 查价`;
+      lookupBtn.innerHTML = `${icons.search} ${t("forms.getPrice")}`;
     }
   });
 
@@ -614,7 +615,7 @@ export function openFundModal(existing = null) {
         : nameInput.value.trim();
 
     if (!finalName) {
-      errEl.innerHTML = `<div class="error-box">请填写账户名称</div>`;
+      errEl.innerHTML = `<div class="error-box">${t("forms.enterAnAccountName")}</div>`;
       return;
     }
 
@@ -636,7 +637,7 @@ export function openFundModal(existing = null) {
         body: reqPayload,
       });
       if (shouldContinue && !isEdit) {
-        showToast(`已添加「${finalName}」，可继续录入下一只`);
+        showToast(`${t("forms.added")}${finalName}${t("forms.youCanAddAnother")}`);
         nameInput.value = "";
         balanceInput.value = "0";
         pnlInput.value = "0";
@@ -654,7 +655,7 @@ export function openFundModal(existing = null) {
         }
       } else {
         closeModal();
-        showToast(isEdit ? "资金账户已更新" : "已添加资金账户");
+        showToast(isEdit ? t("forms.accountUpdated") : t("forms.accountAdded"));
         await appActions.refreshDashboard();
       }
     } catch (err) {
@@ -698,7 +699,7 @@ export function openFundModal(existing = null) {
           .map((l) => l.trim())
           .filter(Boolean);
         if (lines.length === 0) {
-          batchErr.innerHTML = `<div class="error-box">请每行输入一条持仓，例如：005827 15000</div>`;
+          batchErr.innerHTML = `<div class="error-box">${t("forms.enterOneHoldingPerLine")}</div>`;
           return;
         }
         const items = lines.map((line) => {
@@ -723,15 +724,15 @@ export function openFundModal(existing = null) {
           closeModal();
           showToast(
             res.failedCount > 0
-              ? `已批量添加 ${res.createdCount} 只，${res.failedCount} 只格式或代码有误已跳过`
-              : `已成功批量添加 ${res.createdCount} 只持仓并同步最新估值`
+              ? `${t("forms.addedLabel")} ${res.createdCount} ${t("forms.holdings")}${res.failedCount} ${t("forms.skippedDueToFormatOr")}`
+              : `${t("forms.addedLabelText")} ${res.createdCount} ${t("forms.holdingsAndUpdatedPrices")}`
           );
           await appActions.refreshDashboard();
         } catch (err) {
           batchErr.innerHTML = `<div class="error-box">${escapeHtml(err.message)}</div>`;
         }
       },
-      "正在批量查价并保存…"
+      t("forms.gettingPricesAndSaving")
     );
   }
 }
@@ -745,61 +746,61 @@ export function openCreditModal(existing = null) {
     <div class="modal-backdrop" id="modal-bg">
       <div class="modal-panel entry-panel">
         <div class="modal-header">
-          <h3 class="modal-title">${isEdit ? "编辑信用/负债账户" : "添加信用卡或负债"}</h3>
+          <h3 class="modal-title">${isEdit ? t("forms.editCreditOrDebt") : t("forms.addCardOrDebt")}</h3>
           <button type="button" class="btn btn-ghost btn-sm" id="modal-close">${icons.close}</button>
         </div>
         <form id="credit-form" class="form-grid">
           <div class="form-field">
-            <label class="form-label">负债类型</label>
+            <label class="form-label">${t("forms.debtType")}</label>
             <select class="select" name="category" id="credit-cat-select">
-              <option value="credit_card" ${cat === "credit_card" ? "selected" : ""}>银行信用卡</option>
-              <option value="huabei" ${cat === "huabei" ? "selected" : ""}>花呗</option>
-              <option value="baitiao" ${cat === "baitiao" ? "selected" : ""}>京东白条</option>
-              <option value="other" ${cat === "other" ? "selected" : ""}>其他信用负债</option>
+              <option value="credit_card" ${cat === "credit_card" ? "selected" : ""}>${t("forms.bankCreditCard")}</option>
+              <option value="huabei" ${cat === "huabei" ? "selected" : ""}>${t("seed.huabei")}</option>
+              <option value="baitiao" ${cat === "baitiao" ? "selected" : ""}>${t("seed.jd")}</option>
+              <option value="other" ${cat === "other" ? "selected" : ""}>${t("forms.otherCredit")}</option>
             </select>
           </div>
           <div class="form-field">
-            <label class="form-label" id="credit-bank-label">选择发卡银行</label>
+            <label class="form-label" id="credit-bank-label">${t("forms.cardIssuer")}</label>
             <select class="select" id="credit-bank-select"></select>
           </div>
           <div class="form-field full" id="credit-custom-bank-wrap" style="display:none;">
-            <label class="form-label">自定义银行或平台名称</label>
+            <label class="form-label">${t("forms.customBankOrProviderName")}</label>
             <input class="input" id="credit-custom-bank-input" value="${escapeHtml(
               existing?.bank_or_platform || ""
-            )}" placeholder="请输入银行或平台名称" />
+            )}" placeholder="${t("forms.enterABankOrProvider")}" />
           </div>
           <div class="form-field full">
-            <label class="form-label">卡片备注（请勿填写完整卡号）</label>
+            <label class="form-label">${t("forms.cardNoteOmitTheFull")}</label>
             <input class="input" name="card_alias" value="${escapeHtml(
               existing?.card_alias || ""
-            )}" placeholder="如：经典白 · 尾号8821" />
-            <span class="form-hint">安全红线：请勿录入完整银行卡号、CVV、密码或验证码。</span>
+            )}" placeholder="${t("forms.eGPlatinumEnds8821")}" />
+            <span class="form-hint">${t("forms.neverEnterFullCardNumbers")}</span>
           </div>
           <div class="form-field" id="credit-limit-wrap">
-            <label class="form-label">授权额度（元，仅展示）</label>
+            <label class="form-label">${t("forms.creditLimitCnyDisplayOnly")}</label>
             <input class="input num" id="credit-limit-input" name="credit_limit_yuan" value="${
               existing ? centsToInputYuan(existing.credit_limit_cents) : ""
-            }" placeholder="如 50000" />
-            <span class="form-hint">卡片固定总额度，不计入负债或资产</span>
+            }" placeholder="${t("forms.eG50000")}" />
+            <span class="form-hint">${t("forms.fixedLimitExcludedFromAssets")}</span>
           </div>
           <div class="form-field" id="credit-remaining-wrap">
-            <label class="form-label">剩余额度（元，云闪付可用额度）</label>
+            <label class="form-label">${t("forms.availableCreditCnyAsShown")}</label>
             <input class="input num" id="credit-remaining-input" name="remaining_limit_yuan" value="${
               existing ? centsToInputYuan(existing.remaining_limit_cents) : ""
-            }" placeholder="如 46500" />
-            <span class="form-hint">系统将按「授权额度 − 剩余额度」自动算出欠款</span>
+            }" placeholder="${t("forms.eG46500")}" />
+            <span class="form-hint">${t("forms.debtIsTheCreditLimit")}</span>
           </div>
           <div class="form-field full" id="credit-calc-preview" style="padding:10px 13px;border-radius:10px;background:var(--surface-subtle);border:1px solid var(--border);font-size:12.5px;"></div>
           <div class="form-field full" id="credit-debt-wrap" style="display:none;">
-            <label class="form-label">当前欠款（元）</label>
+            <label class="form-label">${t("forms.currentDebtCny")}</label>
             <input class="input num" id="credit-debt-input" name="current_debt_yuan" value="${
               existing ? centsToInputYuan(existing.current_debt_cents) : "0"
             }" placeholder="0.00" />
           </div>
           <div id="modal-err" class="form-field full"></div>
           <div class="modal-footer" style="margin-top:6px;">
-            <button type="button" class="btn btn-secondary" id="modal-cancel">取消</button>
-            <button type="submit" class="btn btn-primary">保存负债账户</button>
+            <button type="button" class="btn btn-secondary" id="modal-cancel">${t("dialog.cancel")}</button>
+            <button type="submit" class="btn btn-primary">${t("forms.saveDebtAccount")}</button>
           </div>
         </form>
       </div>
@@ -824,21 +825,21 @@ export function openCreditModal(existing = null) {
     const lim = parseYuanPreviewCents(limitInput.value);
     const rem = parseYuanPreviewCents(remainingInput.value);
     if (lim === null || rem === null) {
-      calcPreview.innerHTML = `<span class="text-muted">填写「授权额度」与「剩余额度」后，此处自动计算并展示当前欠款</span>`;
+      calcPreview.innerHTML = `<span class="text-muted">${t("forms.enterTheCreditLimitAnd")}</span>`;
       return;
     }
     const debt = Math.max(0, lim - rem);
     const overflow = Math.max(0, rem - lim);
     if (overflow > 0) {
-      calcPreview.innerHTML = `自动算得当前欠款：<strong class="num">¥0.00</strong> <span class="text-muted num">（剩余额度超出授信 ${formatMoney(
+      calcPreview.innerHTML = `${t("forms.calculatedDebt")}<strong class="num">¥0.00</strong> <span class="text-muted num">${t("forms.availableCreditExceedsTheLimit")} ${formatMoney(
         overflow
-      )}，${existing?.ledger_since ? "计入溢缴款" : "按 0 欠款计入"}）</span>`;
+      )}，${existing?.ledger_since ? t("forms.countedAsOverpayment") : t("forms.countedAsZeroDebt")}）</span>`;
     } else {
-      calcPreview.innerHTML = `自动算得当前欠款：<strong class="num ${
+      calcPreview.innerHTML = `${t("forms.calculatedDebt")}<strong class="num ${
         debt > 0 ? "text-loss" : ""
-      }">${formatMoney(debt)}</strong> <span class="text-subtle num">（= 授权额度 ${formatMoney(
+      }">${formatMoney(debt)}</strong> <span class="text-subtle num">${t("forms.limit")} ${formatMoney(
         lim
-      )} − 剩余额度 ${formatMoney(rem)}）</span>`;
+      )} ${t("forms.availableCreditLabel")} ${formatMoney(rem)}）</span>`;
     }
   }
 
@@ -854,16 +855,16 @@ export function openCreditModal(existing = null) {
 
     let presets = [];
     if (v === "credit_card") {
-      bankLabel.textContent = "选择发卡银行";
+      bankLabel.textContent = t("forms.cardIssuer");
       presets = COMMON_BANKS;
     } else if (v === "huabei") {
-      bankLabel.textContent = "平台名称";
-      presets = ["花呗"];
+      bankLabel.textContent = t("forms.provider");
+      presets = [t("seed.huabei")];
     } else if (v === "baitiao") {
-      bankLabel.textContent = "平台名称";
-      presets = ["京东白条"];
+      bankLabel.textContent = t("forms.provider");
+      presets = [t("seed.jd")];
     } else {
-      bankLabel.textContent = "选择信用平台";
+      bankLabel.textContent = t("forms.chooseAProvider");
       presets = OTHER_CREDIT_PLATFORMS;
     }
 
@@ -880,7 +881,7 @@ export function openCreditModal(existing = null) {
         )
         .join("") +
       `<option value="__custom__" ${!inPresets ? "selected" : ""}>${
-        v === "credit_card" ? "其他银行（手动输入）…" : "其他平台（手动输入）…"
+        v === "credit_card" ? t("forms.otherBankEnterName") : t("forms.otherProviderEnterName")
       }</option>`;
 
     syncCustomInput();
@@ -916,7 +917,7 @@ export function openCreditModal(existing = null) {
     const finalBank =
       bankSelect.value === "__custom__" ? customInput.value.trim() : bankSelect.value;
     if (!finalBank) {
-      errEl.innerHTML = `<div class="error-box">请选择或填写银行/平台名称</div>`;
+      errEl.innerHTML = `<div class="error-box">${t("forms.selectOrEnterABank")}</div>`;
       return;
     }
 
@@ -942,7 +943,7 @@ export function openCreditModal(existing = null) {
         body: payloadBody,
       });
       closeModal();
-      showToast(isEdit ? "信用账户已更新" : "已添加信用账户");
+      showToast(isEdit ? t("forms.creditAccountUpdated") : t("forms.creditAccountAdded"));
       await appActions.refreshDashboard();
     } catch (err) {
       errEl.innerHTML = `<div class="error-box">${escapeHtml(err.message)}</div>`;

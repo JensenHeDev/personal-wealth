@@ -1,3 +1,4 @@
+import { t } from "./i18n.js";
 import { apiFetch } from "./api.js";
 import { appActions, state } from "./state.js";
 import { journalDefaults } from "./ledger.js";
@@ -101,7 +102,7 @@ function storeView(url, data) {
       if (key === url) selected = copy;
     }
     if (url === overview) return view;
-    if (!selected) throw Error("缺少目标页数据，请重新加载");
+    if (!selected) throw Error(t("pages.pageDataMissingReloadTo"));
     return selected;
   }
   remember(url, view);
@@ -167,22 +168,27 @@ async function readView(url, current, signal, reuse) {
   const target = valid ? url : requestUrl(url, state.authenticated && (!reuse || !before));
   let data = await apiFetch(target, {signal, headers});
   if (current() && !signal?.aborted && url !== overview && target !== url && !data.navigation) {
-    if (before && data.user?.id !== before.user.id) throw Object.assign(Error("账本已切换"), {status:401});
+    if (before && data.user?.id !== before.user.id) throw Object.assign(Error(t("nav.changed")), {status:401});
     data = await apiFetch(url, {signal});
   }
   if (!current() || signal?.aborted) return;
   if (data.unchanged) {
     if (!valid || data.owner !== cached.owner || data.today !== cached.today || data.version !== cached.version) {
-      throw Object.assign(Error("账本已切换"), {status:401});
+      throw Object.assign(Error(t("nav.changed")), {status:401});
     }
     confirmDashboardHistory(before);
     return sources.get(before) === cached ? before : copyView(cached);
   }
-  if (before && data.user && data.user.id !== before.user.id) throw Object.assign(Error("账本已切换"), {status:401});
+  if (before && data.user && data.user.id !== before.user.id) throw Object.assign(Error(t("nav.changed")), {status:401});
   return storeView(url, data);
 }
 
 let pending;
+
+// Finish or roll back a debounced filter before remounting the translated view.
+export function pendingFilter(tab) {
+  return pending?.tab === tab ? pending.done : undefined;
+}
 export function invalidatePages() {
   pending?.controller.abort();
   pending = null;
@@ -238,7 +244,7 @@ export async function fetchPage(tab, changes, delay=0) {
     const options = {signal:AbortSignal.any([signal,AbortSignal.timeout(12000)])};
     const {version, ...data} = await apiFetch("/api/pages?scope="+tab+query,options);
     if (!current()) return false;
-    if (data.owner !== before.user.id || data.today !== before.today) throw Error("日期或账本已变化，请刷新后再试");
+    if (data.owner !== before.user.id || data.today !== before.today) throw Error(t("pages.theDateOrLedgerChanged"));
     if (Number.isSafeInteger(version) && Number.isSafeInteger(before.ledgerVersion) && version !== before.ledgerVersion) {
       // A different device wrote between page loads. Replace the entire view
       // only after the same filter, balances and summary arrive together.
@@ -248,7 +254,7 @@ export async function fetchPage(tab, changes, delay=0) {
       if (!current()) return false;
       if (fresh.user?.id !== before.user.id || fresh.today !== before.today || fresh.scope !== tab ||
           !fresh.page || !Number.isSafeInteger(fresh.ledgerVersion) || fresh.ledgerVersion < version) {
-        throw Error("账本已变化，请刷新后再试");
+        throw Error(t("pages.ledgerChangedRefreshAndTry"));
       }
       const view = storeView(url,fresh);
       Object.assign(state,changes);
@@ -265,7 +271,7 @@ export async function fetchPage(tab, changes, delay=0) {
     }
     return true;
   } catch (err) {
-    if (current()) throw err.name === "TimeoutError" ? Error("加载超时，请检查网络后重试") : err;
+    if (current()) throw err.name === "TimeoutError" ? Error(t("nav.slow")) : err;
     return false;
   } finally {
     if (pending?.controller === controller) pending = null;

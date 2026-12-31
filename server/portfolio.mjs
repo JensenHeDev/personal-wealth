@@ -1,3 +1,4 @@
+import { problem } from "./messages.mjs";
 import { marketCents, rounded, safeInteger } from "../public/js/position.js";
 import { validDate } from "./money.mjs";
 import { validKey } from "./planning.mjs";
@@ -25,7 +26,7 @@ export function validateEvent(e, today) {
       (opening ? (!!units !== !!basis || !!units !== !!position) : basis || position) ||
       (trade ? amount !== marketCents(units, price) || !amount : fee ||
         (transfers.includes(kind) || ["fee","dividend"].includes(kind) ? !amount : !opening && amount))) {
-    throw new Error("请核对投资日期、份额、期初成本、金额和单价");
+    throw problem("trade.fields");
   }
 }
 
@@ -35,7 +36,7 @@ export function portfolio(events) {
   const rows = events.filter(e => !e.reversed_on).sort((a,b) => a.trade_day.localeCompare(b.trade_day) || a.seq_no - b.seq_no);
   if (!rows.length) return null;
   const first = rows[0];
-  if (first.kind !== "opening") throw new Error("请先确认期初余额、份额与持仓成本");
+  if (first.kind !== "opening") throw problem("trade.opening");
   let units = first.units, cost = first.basis_cents, cash = first.amount_cents, value = first.position_cents;
   let realized = 0, mark = first, deposits = 0, withdrawals = 0, dividends = 0, fees = 0;
   const calendar = [];
@@ -48,7 +49,7 @@ export function portfolio(events) {
       const e = rows[i++], { kind, amount_cents: amount, fee_cents: fee } = e;
       ids.push(e.event_id);
       if (kind === "opening") {
-        if (e !== first) throw new Error("已确认期初，请勿重复开启");
+        if (e !== first) throw problem("trade.exists");
       } else if (kind === "deposit" || kind === "withdraw") {
         const delta = kind === "deposit" ? amount : -amount;
         flow = safeInteger(flow + delta);
@@ -69,7 +70,7 @@ export function portfolio(events) {
           units = safeInteger(units + e.units);
           cost = safeInteger(cost + paid);
         } else {
-          if (e.units > units) throw new Error("卖出份额超过可用持仓");
+          if (e.units > units) throw problem("trade.sell");
           const removed = rounded(BigInt(cost) * BigInt(e.units), BigInt(units));
           const net = amount - fee;
           cash = safeInteger(cash + net);
@@ -84,7 +85,7 @@ export function portfolio(events) {
         if (closing?.kind === kind && closing.quote_time > e.quote_time) continue;
         closing = e;
       }
-      if (cash < 0) throw new Error("证券现金不足，请先入金或核对交易顺序");
+      if (cash < 0) throw problem("trade.funds");
     }
     if (closing) mark = closing;
     if (closing || traded) value = marketCents(units, mark.price);

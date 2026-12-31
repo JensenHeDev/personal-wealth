@@ -222,7 +222,7 @@ test("在线响应不写缓存，错误状态原样保留，断网只回退当�
   for (const path of ["/", "/index.html"]) {
     const offline = await sw.request(path, { mode: "navigate" });
     assert.equal(offline.headers.get("Content-Type"), "text/html");
-    assert.match(await offline.text(), /重新连接/);
+    assert.match(await offline.text(), /重新连接[\s\S]*Reconnect/);
   }
   const style = await sw.request("/styles.css");
   assert.equal(await style.text(), read("/styles.css").toString().replaceAll("\r\n", "\n"));

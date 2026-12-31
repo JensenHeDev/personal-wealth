@@ -41,9 +41,39 @@ async function runInPage(test, ...args) {
   await win.webContents.executeJavaScript(source);
 }
 
+async function checkLanguage() {
+  await until(() => $("#auth-form"), "语言选择器未加载");
+  const form = $("#auth-form");
+  const select = $("#auth-language");
+  const password = form.elements.password;
+  const sample = crypto.randomUUID();
+  password.value = sample;
+  form.elements.username.value = "语言测试";
+  password.focus();
+  password.setSelectionRange(2, 4);
+  for (const value of ["zh-CN","system","en"]) {
+    select.value = value;
+    select.dispatchEvent(new Event("change",{bubbles:true}));
+    const expected = value !== "system" ? value : /^zh(-|$)/i.test(navigator.language) ? "zh-CN" : "en";
+    check(document.documentElement.lang === expected, "页面语言未跟随偏好");
+    check(document.activeElement === password && password.selectionStart === 2 &&
+      password.selectionEnd === 4 && password.value === sample && form.elements.username.value === "语言测试",
+      "切换语言改动了表单或焦点");
+    check(!JSON.stringify(localStorage).includes(sample) && !JSON.stringify(sessionStorage).includes(sample),
+      "密码不应持久化");
+  }
+  check($(".auth-brand h1").textContent === "Create your ledger", "英文标题未生效");
+  check(document.documentElement.scrollWidth <= innerWidth + 1, "英文注册页横向溢出");
+}
+
 async function checkRegistration() {
   await until(() => $("#auth-form"), "注册页未加载");
   const form = $("#auth-form");
+  const language = $("#auth-language");
+  check(language.value === "en" && document.documentElement.lang === "en", "重载后语言偏好丢失");
+  language.value = "zh-CN";
+  language.dispatchEvent(new Event("change", {bubbles:true}));
+  check($(".auth-brand h1").textContent === "创建个人账本", "未恢复中文注册页");
   form.elements.username.value = "ui_fixture";
   $("#btn-toggle-theme-auth").click();
   check($("#auth-form") === form, "外观切换清空了注册表单");
@@ -93,6 +123,69 @@ async function checkLayout(width) {
   }
 }
 
+
+async function checkEnglishViews() {
+  const {appActions, state} = await import("/js/state.js");
+  const selectLanguage = async (value) => {
+    $("#btn-open-settings").click();
+    const picker = $("#settings-language");
+    picker.value = value;
+    picker.dispatchEvent(new Event("change", {bubbles:true}));
+    $("#modal-close").click();
+    await until(() => !$("#modal-bg"), "Settings did not close");
+  };
+  // Existing account names are ledger data, even when they match a Chinese UI label.
+  const names = [...state.dashboard.fundAccounts, ...state.dashboard.creditAccounts]
+    .flatMap(x => [x.name, x.bank_or_platform, x.card_alias]).filter(Boolean)
+    .sort((a,b) => b.length - a.length);
+  const audit = (el, tab) => {
+    const values = [el.innerText, ...Array.from(el.querySelectorAll("[aria-label], [title], [placeholder]"),
+      node => [node.title, node.placeholder, node.getAttribute("aria-label")].join(" "))].join(" ");
+    const rest = names.reduce((s,name) => s.replaceAll(name,""), values);
+    check(!/\p{Script=Han}/u.test(rest), tab + " untranslated: " + rest.match(/\p{Script=Han}+/u)?.[0]);
+    check(document.documentElement.scrollWidth <= innerWidth + 1, tab + " document overflow");
+    check(el.scrollWidth <= el.clientWidth + 1, tab + " content overflow " + el.scrollWidth + "/" + el.clientWidth);
+  };
+  await selectLanguage("en");
+  for (const tab of ["overview","accounts","expenses","bills","wool","stockpile","history","flow","review"]) {
+    check(await appActions.navigate(tab), "Cannot open " + tab);
+    await until(() => $("#tab-content").dataset.view === tab, "Missing " + tab);
+    audit($("#tab-content"),tab);
+    if (tab === "expenses") {
+      $("#add-anywhere").click();
+      await until(() => $("#expense-amount-input"), "Entry did not open");
+      audit($(".modal-panel"),"Entry");
+      $("#modal-close").click();
+      await until(() => !$("#modal-bg"), "Entry did not close");
+    }
+    if (tab === "bills") {
+      const { openPayment } = await import("/js/modals/bills.js");
+      for (const [kind, heading] of [["income","Record receipt"],["fixed","Record payment"],["credit","Record repayment"]]) {
+        openPayment({ kind, title:"Example", amount_cents:3200, paid_cents:200,
+          credit_id:kind === "credit" ? state.dashboard.creditAccounts[0].id : null });
+        const sheet = $(".plan-sheet");
+        check(sheet?.textContent.includes(heading), "Missing payment heading " + kind);
+        check(sheet.querySelector('[name="amount_yuan"]').value === "30", "Incorrect remaining amount");
+        audit(sheet, kind);
+        $("#modal-close").click();
+        await until(() => !$("#modal-bg"), "Payment sheet did not close");
+      }
+      $('[data-filter="calendar"]').click();
+      const month = $("#plan-month");
+      month.value = "2024-02";
+      month.dispatchEvent(new Event("change"));
+      await selectLanguage("zh-CN");
+      await selectLanguage("en");
+      check($("#plan-month")?.value === "2024-02", "Lost calendar month");
+      audit($("#tab-content"),"Calendar");
+      $('[data-filter="open"]').click();
+    }
+  }
+  await appActions.navigate("overview");
+  await selectLanguage("zh-CN");
+  check($(".balance-band").innerText.includes("净资产"), "Overview did not switch back");
+}
+
 async function checkSettings() {
   const opener = $("#btn-open-settings");
   opener.focus();
@@ -102,7 +195,30 @@ async function checkSettings() {
   check(choices.length === 3 && choices.every((el) => el.offsetTop === choices[0].offsetTop),
     "三态外观应在同一行");
   const budget = $("#settings-budget-form input");
+  const language = $("#settings-language");
+  const secret = $("#pwd-form [name=newPassword]");
+  const sample = crypto.randomUUID();
+  secret.value = sample;
   budget.value = "321";
+  language.focus();
+  for (const value of ["en","zh-CN"]) {
+    language.value = value;
+    language.dispatchEvent(new Event("change", {bubbles:true}));
+    check(document.activeElement === language && secret.value === sample && budget.value === "321",
+      "切换设置语言重置了表单或焦点");
+    check($("#modal-close").ariaLabel === (value === "en" ? "Close dialog" : "关闭对话框"), "读屏标签未切换");
+    check($("#settings-language").value === value && localStorage.getItem("pw_language") === value, "偏好未保存");
+    if (value === "en") {
+      const names = [...document.querySelectorAll(".rail [data-tab]")].map(el => el.getAttribute("aria-label"));
+      check(names.length === 9 && names.includes("Financial review") && names.every(name => /^[A-Z]/.test(name)),
+        "九个主导航未切换英文");
+      check($("#btn-open-settings").title === "Preferences, backup and account", "工具提示未切换英文");
+      check(document.documentElement.scrollWidth <= innerWidth + 1, "英文导航横向溢出");
+    }
+    check(!JSON.stringify(localStorage).includes(sample), "密码被保存");
+    check($(".ledger-settings").scrollWidth <= $(".ledger-settings").clientWidth + 1, "设置页横向溢出");
+  }
+  secret.value = "";
   budget.dispatchEvent(new Event("input", { bubbles: true }));
   $('[data-set-theme="light"]').click();
   check(document.documentElement.dataset.theme === "light", "浅色未应用");
@@ -358,8 +474,64 @@ function checkChartMask() {
   window.__pwMenuAction("toggle-mask");
 }
 
+async function checkLanguageAcrossWindows() {
+  const peer = new BrowserWindow({show:false, webPreferences:{partition:"ui-test", backgroundThrottling:false}});
+  try {
+    await peer.loadURL(new URL("/",win.webContents.getURL()).href);
+    const choose = async value => {
+      await peer.webContents.executeJavaScript('localStorage.setItem("pw_language",' + JSON.stringify(value) + ')');
+      await runInPage(async locale => {
+        await until(() => document.documentElement.lang === locale, "Language did not sync");
+      }, value);
+    };
+    await setViewport(320, 700);
+    await runInPage(async () => {
+      const {appActions} = await import("/js/state.js");
+      await appActions.navigate("expenses");
+      const search = $("#expense-search-input");
+      search.focus();
+      search.value = "样本";
+      search.dispatchEvent(new Event("input", {bubbles:true}));
+    });
+    await choose("en");
+    await runInPage(async () => {
+      const {state} = await import("/js/state.js");
+      await until(() => state.expenseSearch === "样本" && $(".journal-result")?.textContent.includes("Showing"),
+        "Pending search lost during language change");
+      check($("#expense-search-input").value === "样本" && document.documentElement.scrollWidth <= innerWidth + 1,
+        "Filtered journal lost its value or overflowed");
+      $("#add-anywhere").click();
+      await until(() => $("#expense-amount-input"), "Entry did not open");
+      const field = $("#expense-amount-input");
+      field.value = "35.60";
+      field.dispatchEvent(new Event("input", {bubbles:true}));
+      field.focus();
+      field.setSelectionRange(1,3);
+      window.editingField = field;
+    });
+    await choose("zh-CN");
+    await runInPage(async () => {
+      const field = $("#expense-amount-input");
+      check(field === window.editingField && field.value === "35.60" && field.selectionStart === 1 &&
+        field.selectionEnd === 3 && field === document.activeElement, "Another window disrupted editing");
+      delete window.editingField;
+      const {closeModal} = await import("/js/ui.js");
+      closeModal();
+      await until(() => !$("#modal-bg"), "Entry did not close");
+      const input = $("#expense-search-input");
+      input.value = "";
+      input.dispatchEvent(new Event("input", {bubbles:true}));
+      const {state,appActions} = await import("/js/state.js");
+      await until(() => !state.expenseSearch, "Search did not clear");
+      await appActions.navigate("overview");
+    });
+    console.log("PASS  两窗口切换语言保留搜索、金额、焦点和选区");
+  } finally { peer.destroy(); }
+}
+
 async function checkCharts() {
   await runInPage(seedJournal);
+  await checkLanguageAcrossWindows();
   await runInPage(seedChartFixtures);
   await runInPage(() => {
     for (const [range, count] of [["30", 30], ["14", 14], ["90", 90], ["all", 100]]) {
@@ -572,12 +744,16 @@ async function checkDetailFilters(tab, action) {
   search().value = "样本";
   search().dispatchEvent(new Event("input"));
   check(count() === total, "输入法组词期间提前筛选 " + tab);
+  // On the first day of a month both the full list and the search result
+  // contain one row. Wait for Vue's committed query as well as the row count.
+  const { state } = await import("/js/state.js");
+  const searched = value => tab !== "expenses" || state.expenseSearch === value;
   search().dispatchEvent(new CompositionEvent("compositionend"));
-  await until(() => count() === 1 && !$("[aria-busy=true]"), "搜索未完成 " + tab);
+  await until(() => searched("样本") && count() === 1 && !$("[aria-busy=true]"), "搜索未完成 " + tab);
   check(count() === 1 && document.activeElement === search() && search().selectionStart === 2, "搜索丢失焦点或光标 " + tab);
   search().value = "";
   search().dispatchEvent(new Event("input"));
-  await until(() => count() === total && !$("[aria-busy=true]"), "清除搜索未恢复列表 " + tab);
+  await until(() => searched("") && count() === total && !$("[aria-busy=true]"), "清除搜索未恢复列表 " + tab);
 }
 
 async function checkDetailMask(tab, edit) {
@@ -787,8 +963,24 @@ async function runChecks() {
     if (event.level === "error") pageErrors++;
   });
   await win.loadURL(origin);
+  await runInPage(checkLanguage);
+  await win.loadURL(origin);
   await runInPage(checkRegistration);
   console.log("PASS  注册与空账本");
+  await runInPage(async () => {
+    $("#find-ledger").click();
+    const search = $("#ledger-search");
+    search.value = "financial review";
+    search.dispatchEvent(new Event("input", {bubbles:true}));
+    check($(".command-list button")?.textContent.includes("财务复盘"), "英文查找中文页面失败");
+    $("#modal-close").click();
+    await until(() => !$("#modal-bg"), "搜索框未关闭");
+  });
+  for (const width of [1280, 320]) {
+    await setViewport(width, 800);
+    await runInPage(checkEnglishViews);
+    console.log("PASS  English views, forms and calendar", width);
+  }
   await runInPage(checkPlatformModules);
   console.log("PASS  浏览器实际导入中文解析器与可选桥、合成样例及无桥接回退");
   for (const [width, height] of [initialSize, minimumSize]) {

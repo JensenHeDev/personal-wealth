@@ -1,3 +1,4 @@
+import { problem } from "./messages.mjs";
 import { randomUUID } from "node:crypto";
 import { getDb } from "./db.mjs";
 import { validDate, yuanToCents } from "./money.mjs";
@@ -7,7 +8,7 @@ export const validKey = value => typeof value === "string" && /^[\w-]{8,80}$/.te
 
 export function planMoney(value) {
   if (!/^\d+(?:\.\d{1,2})?$/.test(String(value ?? "").trim())) {
-    throw new Error("请填写非负金额，最多保留两位小数");
+    throw problem("plan.amount");
   }
   return yuanToCents(value);
 }
@@ -17,7 +18,7 @@ export function budgetStatement(userId, month, amount) {
     // Pre-v4 clients edited the fallback. They must never overwrite explicit months.
     return { sql: "UPDATE users SET monthly_budget_cents = ? WHERE id = ?", params: [amount, userId] };
   }
-  if (!validMonth(month)) throw new Error("请选择有效的预算月份");
+  if (!validMonth(month)) throw problem("plan.month");
   return { sql: `INSERT INTO monthly_budgets (user_id, month, amount_cents) VALUES (?, ?, ?)
     ON CONFLICT(user_id, month) DO UPDATE SET amount_cents = excluded.amount_cents`, params: [userId, month, amount] };
 }
@@ -96,25 +97,25 @@ export function forecastCash(today, cashCents, accounts, { reserveCents, billPla
 export function validatePlan(row) {
   if (!validKey(row.plan_id) || !["credit", "fixed", "income"].includes(row.kind) ||
       typeof row.title !== "string" || !row.title.trim() || row.title.length > 60 ||
-      /\d{13,}/.test(row.title.replace(/[ -]/g, ""))) throw new Error("请填写有效的事项名称，勿包含完整卡号");
+      /\d{13,}/.test(row.title.replace(/[ -]/g, ""))) throw problem("plan.title");
   if (!validDate(row.due_date) || (row.statement_date !== null &&
       (row.kind !== "credit" || !validDate(row.statement_date) || row.statement_date > row.due_date))) {
-    throw new Error("日期无效，账单日不能晚于还款日");
+    throw problem("plan.date");
   }
   if (!Number.isSafeInteger(row.amount_cents) || row.amount_cents <= 0 ||
       !Number.isSafeInteger(row.paid_cents) || row.paid_cents < 0 || row.paid_cents > row.amount_cents) {
-    throw new Error("计划金额须大于 0，已结算金额不能超过总额");
+    throw problem("plan.total");
   }
   if (row.kind === "credit" ? !Number.isSafeInteger(row.credit_id) || row.credit_id <= 0 : row.credit_id !== null) {
-    throw new Error("请选择对应的信用账户");
+    throw problem("plan.account");
   }
   if (row.covered_by !== null && (row.kind !== "fixed" || !validKey(row.covered_by) || row.paid_cents)) {
-    throw new Error("只有未单独付款的固定支出可以并入账单");
+    throw problem("plan.fixed");
   }
 }
 
 export function conflict() {
-  return Object.assign(new Error("记录已变更，请刷新页面并核对后再试"), { status: 409 });
+  return Object.assign(problem("plan.changed"), { status: 409 });
 }
 
 // Check the reviewed version inside the same write batch as the money movement.
@@ -145,7 +146,7 @@ export async function savePlan(userId, body, method) {
   const db = await getDb();
   const create = method === "POST";
   const id = create ? body.plan_id ?? randomUUID() : body.plan_id;
-  if (!validKey(id)) throw new Error("无效的计划编号");
+  if (!validKey(id)) throw problem("plan.id");
   const current = await db.get("SELECT * FROM bill_plans WHERE user_id = ? AND plan_id = ?", [userId, id]);
   if (!create && (!current || current.revision !== body.revision)) throw conflict();
   const cycle = current && await db.get("SELECT * FROM bill_cycles WHERE user_id=? AND plan_id=?", [userId, id]);
@@ -153,12 +154,12 @@ export async function savePlan(userId, body, method) {
     throw conflict();
   }
   if (method === "DELETE") {
-    if (cycle) throw new Error("周期计划请使用跳过本期或停止周期");
+    if (cycle) throw problem("plan.repeat");
     const r = await db.run(`DELETE FROM bill_plans WHERE user_id = ? AND plan_id = ? AND revision = ?
         AND NOT EXISTS (SELECT 1 FROM bill_payments WHERE user_id = ? AND plan_id = ?)
         AND NOT EXISTS (SELECT 1 FROM bill_plans WHERE user_id = ? AND covered_by = ?)`,
       [userId, id, current.revision, userId, id, userId, id]);
-    if (!r.changes) throw new Error("有关联的结算记录或固定支出，无法删除此计划");
+    if (!r.changes) throw problem("plan.delete");
     return { ok: true };
   }
   const row = {
@@ -169,7 +170,7 @@ export async function savePlan(userId, body, method) {
   };
   validatePlan(row);
   if (cycle && (create || row.due_date.slice(0, 7) !== cycle.cycle_month || row.paid_cents !== current.paid_cents)) {
-    throw new Error("本期仅可在同月内调整日期，实收实付请通过收付款登记");
+    throw problem("plan.period");
   }
   if (create && current) {
     if (Object.entries(row).every(([key, value]) => current[key] === value)) return { ok: true, plan_id: id, deduplicated: true };
@@ -177,31 +178,31 @@ export async function savePlan(userId, body, method) {
   }
   if (row.credit_id) {
     if (!await db.get("SELECT id FROM credit_accounts WHERE user_id = ? AND id = ?", [userId, row.credit_id])) {
-      throw new Error("信用账户不存在");
+      throw problem("plan.credit");
     }
     if (await db.get("SELECT plan_id FROM bill_plans WHERE user_id = ? AND credit_id = ? AND due_date = ? AND plan_id <> ?",
-        [userId, row.credit_id, row.due_date, id])) throw new Error("该账户在这一天已有账单，请直接编辑原账单");
+        [userId, row.credit_id, row.due_date, id])) throw problem("plan.duplicate");
     if (!cycle && await db.get(`SELECT c.plan_id FROM bill_cycles c JOIN bill_plans b
         ON b.user_id=c.user_id AND b.plan_id=c.plan_id WHERE c.user_id=? AND b.credit_id=? AND c.cycle_month=?`,
-        [userId, row.credit_id, row.due_date.slice(0, 7)])) throw new Error("该月已有周期账单，请直接调整本期");
+        [userId, row.credit_id, row.due_date.slice(0, 7)])) throw problem("plan.scheduled");
   }
   if (current && (row.kind !== current.kind || row.credit_id !== current.credit_id)) {
-    throw new Error("已有计划不能更换类型或信用账户");
+    throw problem("plan.locked");
   }
   if (current && (row.paid_cents !== current.paid_cents || row.covered_by) &&
       await db.get("SELECT payment_id FROM bill_payments WHERE user_id = ? AND plan_id = ? AND reversed_on IS NULL", [userId, id])) {
-    throw new Error("已有结算明细，请通过结算或撤销调整金额");
+    throw problem("plan.settled");
   }
   const statements = [];
   if (row.covered_by || row.kind === "credit") {
     const parent = row.covered_by
       ? await db.get("SELECT * FROM bill_plans WHERE user_id = ? AND plan_id = ? AND kind = 'credit'", [userId, row.covered_by])
       : row;
-    if (!parent) throw new Error("请选择已登记的信用账单");
+    if (!parent) throw problem("plan.bill");
     const sum = await db.get("SELECT SUM(amount_cents) AS total_cents FROM bill_plans WHERE user_id = ? AND covered_by = ? AND plan_id <> ?",
       [userId, parent.plan_id, id]);
     if ((sum.total_cents ?? 0) + (row.covered_by ? row.amount_cents : 0) > parent.amount_cents) {
-      throw new Error("并入的固定支出合计不能超过账单总额");
+      throw problem("plan.sum");
     }
     if (row.covered_by) statements.push({
       sql: `UPDATE bill_plans SET ${nextRevision} WHERE user_id = ? AND plan_id = ?`,

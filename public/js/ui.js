@@ -1,3 +1,5 @@
+import { t } from "./i18n.js";
+import { applyMessages } from "./language.js";
 import { clearModalRequestKey, resetModalRequestKey } from "./api.js";
 import { escapeHtml } from "./format.js";
 
@@ -63,7 +65,7 @@ function disposeModal() {
     dispose?.();
   } catch {
     // A failed widget teardown must never leave the whole workspace inert.
-    showToast("弹窗清理未完成，请重新打开后检查", true);
+    showToast(t("dialog.cleanup"), true);
   }
 }
 
@@ -85,7 +87,7 @@ export function closeModal() {
   }
 }
 
-export function bindSafeSubmit(formEl, asyncHandler, loadingText = "正在保存…") {
+export function bindSafeSubmit(formEl, asyncHandler, loadingText = () => t("dialog.saving")) {
   if (!formEl) return;
   formEl.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -97,7 +99,7 @@ export function bindSafeSubmit(formEl, asyncHandler, loadingText = "正在保存
     const origHtml = submitBtn ? submitBtn.innerHTML : "";
     if (submitBtn) {
       submitBtn.disabled = true;
-      submitBtn.textContent = loadingText;
+      submitBtn.textContent = typeof loadingText === "function" ? loadingText() : loadingText;
     }
 
     try {
@@ -108,6 +110,7 @@ export function bindSafeSubmit(formEl, asyncHandler, loadingText = "正在保存
       if (submitBtn && submitBtn.isConnected) {
         submitBtn.disabled = false;
         submitBtn.innerHTML = origHtml;
+        applyMessages(formEl);
         resetModalRequestKey();
       }
     }
@@ -142,10 +145,10 @@ export function dialogOpen() {
  * 统一自定义确认弹窗（替代浏览器原生丑陋的 window.confirm）
  */
 export function confirmDialog({
-  title = "确认操作",
+  title = t("dialog.confirm"),
   message = "",
-  confirmText = "确定删除",
-  cancelText = "取消",
+  confirmText = t("dialog.delete"),
+  cancelText = t("dialog.cancel"),
   danger = true,
 } = {}) {
   if (activeConfirmClose) return Promise.resolve(false);
@@ -222,15 +225,15 @@ export async function requestCloseModal() {
   if (activeConfirmClose) return activeConfirmClose();
   if (!modalRoot.firstElementChild) return;
   if (modalRoot.querySelector('[aria-busy="true"], [data-busy="1"], .statement-stage[inert]')) {
-    showToast("正在处理，请稍候");
+    showToast(t("dialog.processing"));
     return;
   }
   if (modalDirty) {
     const ok = await confirmDialog({
-      title: "放弃未保存的修改？",
-      message: "当前填写的内容尚未保存，关闭弹窗将丢失已输入的内容。",
-      confirmText: "放弃并关闭",
-      cancelText: "继续编辑",
+      title: t("dialog.discard"),
+      message: t("dialog.loss"),
+      confirmText: t("dialog.confirmDiscard"),
+      cancelText: t("dialog.keep"),
       danger: true,
     });
     if (!ok) return;
@@ -259,7 +262,7 @@ export function bindModalDismiss(dispose = null) {
   const closeBtn = document.getElementById("modal-close");
   const cancelBtn = document.getElementById("modal-cancel");
 
-  if (closeBtn) closeBtn.setAttribute("aria-label", "关闭对话框");
+  if (closeBtn) closeBtn.setAttribute("aria-label", t("dialog.close"));
   if (panel) {
     panel.tabIndex = -1;
     panel.setAttribute("role", "dialog");
@@ -325,7 +328,7 @@ export function bindModalDismiss(dispose = null) {
     panel.addEventListener("touchcancel", endDrag, { passive: true });
 
     const markDirty = (event) => {
-      if (event.target.type === "search") return;
+      if (event.target.type === "search" || event.target.matches("select[data-language]")) return;
       setModalDirty(true);
     };
     panel.addEventListener("input", markDirty);
@@ -363,15 +366,15 @@ export function renderPaginationHtml(meta, prefix) {
   if (!meta || meta.totalPages <= 1) return "";
   return `
     <div class="pagination-bar">
-      <span class="text-subtle num">显示第 ${meta.startIdx + 1}–${meta.endIdx} 条，共 ${meta.total} 条</span>
+      <span class="text-subtle num">${t("pagination.rows",{ start:meta.startIdx+1, end:meta.endIdx, total:meta.total })}</span>
       <div class="pagination-actions">
         <button type="button" class="btn btn-secondary btn-sm" id="btn-${prefix}-prev" ${
           meta.page <= 1 ? "disabled" : ""
-        }>上一页</button>
-        <span class="pagination-indicator num">第 ${meta.page} / ${meta.totalPages} 页</span>
+        }>${t("pagination.prev")}</button>
+        <span class="pagination-indicator num">${t("pagination.page",{ current:meta.page, pages:meta.totalPages })}</span>
         <button type="button" class="btn btn-secondary btn-sm" id="btn-${prefix}-next" ${
           meta.page >= meta.totalPages ? "disabled" : ""
-        }>下一页</button>
+        }>${t("pagination.next")}</button>
       </div>
     </div>
   `;

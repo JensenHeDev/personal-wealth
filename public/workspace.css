@@ -201,6 +201,26 @@ button:focus-visible,a:focus-visible,summary:focus-visible { outline:3px solid v
 .auth-shell .btn-primary {min-height:49px;font-size:15px}
 .auth-shell .auth-footnote {justify-content:center;gap:6px;color:var(--muted);font-size:12px;margin-top:24px}
 .auth-theme-toggle {right:25px;top:24px}
+.language-picker {display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:14px;font-weight:600}
+.language-picker .select {max-width:60%;width:auto;min-height:44px;font-size:16px;font-weight:400}
+.auth-brand .language-picker {margin-top:16px}
+:lang(en) .workspace-title h1 {overflow:hidden;text-overflow:ellipsis}
+:lang(en) .workspace-tools {flex:none}
+@media(max-width:540px) {
+  :lang(en) .workspace-actions #btn-save-snapshot span {display:none}
+  :lang(en) .workspace-actions #btn-save-snapshot {width:44px;justify-content:center;flex:none}
+  :lang(en) .phone-tabs {grid-template-columns:repeat(5,minmax(0,1fr))}
+  :lang(en) .phone-tabs button {font-size:11px;padding-inline:1px;min-width:0}
+}
+@media(max-width:365px) {
+  :lang(en) .workspace-actions #btn-quick-checkin span {display:none}
+  :lang(en) .workspace-actions #btn-quick-checkin {width:44px;justify-content:center}
+}
+.auth-shell .auth-footnote svg {flex:none}
+:lang(en) .auth-intro p {letter-spacing:.04em}
+:lang(en) .auth-intro strong {font-size:clamp(30px,3.6vw,70px)}
+:lang(en) .ledger-settings .form-grid {grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr))}
+:lang(en) .ledger-settings .form-grid input {min-width:0}
 @media (max-width:1220px) {
   .workspace:not(.rail-small) {--rail:190px}
   .rail {padding-inline:12px}
@@ -307,4 +327,26 @@ button:focus-visible,a:focus-visible,summary:focus-visible { outline:3px solid v
   .balance-band .snapshot-status {font-size:10px;padding-inline:7px}
   .balance-lead strong {font-size:27px}
   .statistic strong {font-size:17px}
+}
+
+/* Let translated controls grow vertically without shrinking currency columns. */
+html:lang(en) :is(.panel-top, .home-review-tools, .rule-actions, .plan-heading, .review-tools, .journal-actions) {
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
+html:lang(en) :is(.stat-label, .stat-hint, .review-goal, .form-label, .plan-name, .card-subtitle, .flow-node-meta) {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+html:lang(en) :is(.modal-panel, .page-container) .btn {
+  height: auto;
+  white-space: normal;
+  line-height: 1.35;
+}
+html:lang(en) .plan-calendar span { min-inline-size: 0; }
+@media (max-width: 540px) {
+  html:lang(en) .home-review-tools { justify-content: flex-start; column-gap: 14px; }
+  html:lang(en) .plan-calendar span { font-size: 12px; }
+  html:lang(en) .modal-footer { flex-wrap: wrap; }
 }

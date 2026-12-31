@@ -1,3 +1,4 @@
+import { t } from "../i18n.js";
 import { itemList, bindItems } from "./item-list.js";
 import { escapeHtml, formatMoney, pnlClass } from "../format.js";
 import { icons } from "../icons.js";
@@ -41,67 +42,67 @@ export function renderStockpileTab(container) {
   container.innerHTML = `
     <div class="notice-banner">
       <div>
-        当前净资产统计口径：
+        ${t("stockpile.inventoryBasis")}
         <strong style="color:var(--ink);">
-          ${isMarket ? "按当前估值单价合计" : "按成本单价合计（默认稳健口径）"}
+          ${isMarket ? t("stockpile.currentUnitValues") : t("stockpile.costPerUnitDefault")}
         </strong>
       </div>
       <div class="segmented">
         <button type="button" class="segmented-btn ${
           !isMarket ? "active" : ""
-        }" data-mode="cost">按成本价统计</button>
+        }" data-mode="cost">${t("stockpile.useCost")}</button>
         <button type="button" class="segmented-btn ${
           isMarket ? "active" : ""
-        }" data-mode="market">按当前估值统计</button>
+        }" data-mode="market">${t("stockpile.useCurrentValue")}</button>
       </div>
     </div>
 
     <div class="notice-banner item-banner">
-      <div>累计售出盈亏 <b class="num">${formatMoney(soldPnl,{masked,showSign:true})}</b> · ${sales.length} 笔
-        <p>按批次结转成本。切换估值口径只改变账面净资产。</p></div>
-      <button type="button" class="btn btn-primary btn-sm" id="btn-add-stockpile">${icons.plus} 新批次入库</button>
+      <div>${t("stockpile.realizedGainOnSales")} <b class="num">${formatMoney(soldPnl,{masked,showSign:true})}</b> · ${sales.length} ${t("chart.entries")}
+        <p>${t("stockpile.costsAreTrackedByBatch")}</p></div>
+      <button type="button" class="btn btn-primary btn-sm" id="btn-add-stockpile">${icons.plus} ${t("stockpile.addBatch")}</button>
     </div>
     ${metrics.stockExpiring + metrics.stockExpired ? `<button class="plan-help item-alert" data-stock-due>
-      7 天内到期 ${metrics.stockExpiring} 批 · 已过期 ${metrics.stockExpired} 批 · 查看待处理库存</button>` : ""}
-    ${valuationChanges.length ? `<details class="card card-compact item-history"><summary>估值口径变动 · 最近一次
+      ${t("overview.dueIn7Days")} ${metrics.stockExpiring} ${t("overview.batchesExpired")} ${metrics.stockExpired} ${t("stockpile.batchesReviewStock")}</button>` : ""}
+    ${valuationChanges.length ? `<details class="card card-compact item-history"><summary>${t("stockpile.latestValuationChange")}
       ${formatMoney(valuationChanges[0].delta_cents,{masked,showSign:true})}</summary>
-      ${valuationChanges.map(v => `<p>${escapeHtml(v.changed_at)} · 改按${v.mode==="cost" ? "成本" : "估值"}计入 · 净资产
+      ${valuationChanges.map(v => `<p>${escapeHtml(v.changed_at)} ${t("stockpile.changedBasis")} ${v.mode==="cost" ? t("investments.cost") : t("investment.estimate")} ${t("stockpile.basisNetWorth")}
         ${formatMoney(v.delta_cents,{masked,showSign:true})}</p>`).join("")}</details>` : ""}
     <section class="grid-3">
       <div class="card card-compact" style="${
         !isMarket ? "border-color:var(--ink);" : ""
       }">
         <div class="text-muted" style="font-size:12px;display:flex;justify-content:space-between;">
-          <span>按成本价合计</span>
-          ${!isMarket ? `<span class="pill pill-neutral" style="padding:1px 7px;font-size:12px;">当前生效</span>` : ""}
+          <span>${t("stockpile.totalAtCost")}</span>
+          ${!isMarket ? `<span class="pill pill-neutral" style="padding:1px 7px;font-size:12px;">${t("stockpile.active")}</span>` : ""}
         </div>
         <div class="metric-big num">${formatMoney(metrics.stockpileCostCents, {
           masked,
         })}</div>
-        <div class="text-subtle" style="font-size:12px;margin-top:4px;">Σ (数量 × 成本单价)</div>
+        <div class="text-subtle" style="font-size:12px;margin-top:4px;">${t("stockpile.quantityUnitCost")}</div>
       </div>
 
       <div class="card card-compact" style="${
         isMarket ? "border-color:var(--ink);" : ""
       }">
         <div class="text-muted" style="font-size:12px;display:flex;justify-content:space-between;">
-          <span>按当前估值合计</span>
-          ${isMarket ? `<span class="pill pill-neutral" style="padding:1px 7px;font-size:12px;">当前生效</span>` : ""}
+          <span>${t("stockpile.totalAtCurrentValue")}</span>
+          ${isMarket ? `<span class="pill pill-neutral" style="padding:1px 7px;font-size:12px;">${t("stockpile.active")}</span>` : ""}
         </div>
         <div class="metric-big num">${formatMoney(metrics.stockpileMarketCents, {
           masked,
         })}</div>
-        <div class="text-subtle" style="font-size:12px;margin-top:4px;">Σ (数量 × 当前计价单价)</div>
+        <div class="text-subtle" style="font-size:12px;margin-top:4px;">${t("stockpile.quantityUnitValue")}</div>
       </div>
 
       <div class="card card-compact">
-        <div class="text-muted" style="font-size:12px;">估值账面差额（估值 − 成本）</div>
+        <div class="text-muted" style="font-size:12px;">${t("stockpile.unrealizedGainValueCost")}</div>
         <div class="metric-big num ${pnlClass(metrics.stockpileUnrealizedPnlCents)}">
           ${formatMoney(metrics.stockpileUnrealizedPnlCents, { masked, showSign: true })}
         </div>
-        <div class="text-subtle" style="font-size:12px;margin-top:4px;">共 ${
+        <div class="text-subtle" style="font-size:12px;margin-top:4px;">${t("review.total")} ${
           stockpileItems.length
-        } 项囤货条目</div>
+        } ${t("stockpile.items")}</div>
       </div>
     </section>
 
@@ -111,16 +112,16 @@ export function renderStockpileTab(container) {
       <section class="card card-compact">
         <div style="display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:14px;">
           <div style="font-size:13.5px;font-weight:600;color:var(--ink);">
-            囤货成本 vs 当前估值对比
+            ${t("stockpile.costVsCurrentValue")}
             ${
               enrichedItems.length > 6
-                ? `<span class="text-subtle" style="font-size:12px;font-weight:400;margin-left:6px;">展示估值 Top 6（共 ${enrichedItems.length} 项）</span>`
+                ? `<span class="text-subtle" style="font-size:12px;font-weight:400;margin-left:6px;">${t("stockpile.top6ByValue")} ${enrichedItems.length} ${t("stockpile.itemsLabel")}</span>`
                 : ""
             }
           </div>
           <div style="display:flex;gap:14px;font-size:12px;color:var(--muted);">
-            <span style="display:inline-flex;align-items:center;gap:5px;"><span class="donut-dot" style="background:var(--subtle);"></span>成本小计</span>
-            <span style="display:inline-flex;align-items:center;gap:5px;"><span class="donut-dot" style="background:var(--gain);"></span>当前估值（盈利）</span>
+            <span style="display:inline-flex;align-items:center;gap:5px;"><span class="donut-dot" style="background:var(--subtle);"></span>${t("stockpile.costSubtotal")}</span>
+            <span style="display:inline-flex;align-items:center;gap:5px;"><span class="donut-dot" style="background:var(--gain);"></span>${t("stockpile.currentValueGain")}</span>
           </div>
         </div>
         <div class="bar-compare-list">
@@ -138,8 +139,8 @@ export function renderStockpileTab(container) {
                       <span class="quote-pct-chip ${chipCls}">${it.pct > 0 ? "+" : ""}${it.pct}%</span>
                     </div>
                     <div style="display:flex;gap:12px;font-size:12px;">
-                      <span class="text-subtle">成本 ${formatMoney(it.rowCost, { masked })}</span>
-                      <strong style="color:var(--ink);">现估 ${formatMoney(it.rowMarket, { masked })}</strong>
+                      <span class="text-subtle">${t("investments.cost")} ${formatMoney(it.rowCost, { masked })}</span>
+                      <strong style="color:var(--ink);">${t("stockpile.value")} ${formatMoney(it.rowMarket, { masked })}</strong>
                     </div>
                   </div>
                   <div class="bar-dual-track">
@@ -159,14 +160,14 @@ export function renderStockpileTab(container) {
     <section class="card card-fill">
       <div class="card-header">
         <div>
-          <h2 class="card-title">批次清单</h2>
-          <p class="card-subtitle">同名物品分批管理，按登记顺序从最后一笔撤销。</p>
+          <h2 class="card-title">${t("stockpile.batches")}</h2>
+          <p class="card-subtitle">${t("stockpile.eachDeliveryIsSeparateUndo")}</p>
         </div>
         <div class="item-actions">
-          <input type="search" id="stockpile-search-input" aria-label="搜索批次" data-search-input class="input input-sm"
-            value="${escapeHtml(state.stockpileSearch || "")}" placeholder="物品、批次或备注" />
-          <select class="select" id="stock-filter" aria-label="筛选库存">
-            ${Object.entries({all:"全部批次",due:"临期和过期",...purposes}).map(([k,v]) =>
+          <input type="search" id="stockpile-search-input" aria-label="${t("stockpile.searchBatches")}" data-search-input class="input input-sm"
+            value="${escapeHtml(state.stockpileSearch || "")}" placeholder="${t("stockpile.itemBatchOrNote")}" />
+          <select class="select" id="stock-filter" aria-label="${t("stockpile.filterInventory")}">
+            ${Object.entries({all:t("stockpile.allBatches"),due:t("stockpile.expiringAndExpired"),...purposes}).map(([k,v]) =>
               `<option value="${k}" ${filter === k ? "selected" : ""}>${v}</option>`).join("")}
           </select>
         </div>

@@ -1,15 +1,16 @@
+import { t } from "../i18n.js";
 import { apiFetch } from "../api.js";
 
 const messages = {
-  CANCELLED:"已取消本次操作。",
-  PERMISSION_DENIED:"未获得系统权限，请检查授权和登录状态。",
-  BUSY:"系统正忙或提醒过于频繁，请稍后再试。",
-  INVALID_PAYLOAD:"无法处理这份备份，请重新准备。",
-  INVALID_FILE:"文件格式不正确，请选择完整的 JSON 账本备份。",
-  TOO_LARGE:"系统选择器限 5 MiB。大文件可手动使用下方网页导入或导出。",
-  FILE_EXISTS:"目标文件已存在，请另选新文件名。",
-  UNSUPPORTED:"此页面暂不支持该系统操作。",
-  FAILED:"未能确认系统操作的结果，请先核对设备。",
+  get CANCELLED() { return t("forms.operationCancelled"); },
+  get PERMISSION_DENIED() { return t("forms.permissionDeniedCheckSystemPermissions"); },
+  get BUSY() { return t("forms.theSystemIsBusyOr"); },
+  get INVALID_PAYLOAD() { return t("forms.cannotProcessThisBackupPrepare"); },
+  get INVALID_FILE() { return t("forms.selectACompleteJsonLedger"); },
+  get TOO_LARGE() { return t("forms.theSystemPickerAcceptsUp"); },
+  get FILE_EXISTS() { return t("forms.thisFileExistsChooseA"); },
+  get UNSUPPORTED() { return t("forms.thisSystemActionIsUnavailable"); },
+  get FAILED() { return t("forms.resultUnknownCheckYourDevice"); },
 };
 
 // All prepared data belongs to this settings dialog. Selecting a destination
@@ -50,14 +51,14 @@ export function bindDeviceActions({ find, host, current, preview, importing }) {
         output.textContent = messages[result.code] || messages.FAILED;
       } else if (button === save) {
         text = null;
-        output.textContent = "备份已另存到设备。";
+        output.textContent = t("forms.backupSavedToTheDevice");
       } else if (button === remind) {
-        output.textContent = "已提交系统提醒，显示情况取决于设备设置。";
+        output.textContent = t("forms.reminderSubmittedDisplayDependsOn");
       } else if (button === open) {
         output.textContent = "";
       }
     } catch {
-      if (current()) output.textContent = "准备备份失败，请检查连接和登录状态。";
+      if (current()) output.textContent = t("forms.cannotPrepareBackupCheckThe");
     } finally {
       busy = false;
       if (current()) {
@@ -69,7 +70,7 @@ export function bindDeviceActions({ find, host, current, preview, importing }) {
     }
   }
 
-  prepare.onclick = () => run(prepare, status, "正在准备当前账本的备份…", async () => {
+  prepare.onclick = () => run(prepare, status, t("forms.preparingABackupOfThis"), async () => {
     const data = await apiFetch("/api/export?format=json", { cache:"no-store", signal:controller.signal });
     if (!current()) return;
     if (!Array.isArray(data.fundAccounts) || !Array.isArray(data.creditAccounts)) return { ok:false, code:"INVALID_FILE" };
@@ -77,18 +78,18 @@ export function bindDeviceActions({ find, host, current, preview, importing }) {
     if (new Blob([compact]).size > 5 * 1024 * 1024) return { ok:false, code:"TOO_LARGE" };
     text = compact;
     const time = new Date().toLocaleTimeString("zh-CN", { timeZone:"Asia/Shanghai", hour12:false });
-    status.textContent = `副本已准备好（北京时间 ${time}），不含后续修改。请选择新文件名保存。`;
+    status.textContent = `${t("forms.copyPreparedBeijingTime")} ${time}${t("forms.laterChangesAreExcludedChoose")}`;
     return { ok:true };
   });
   discard.onclick = () => {
     text = null;
-    status.textContent = "已清除准备好的副本。";
+    status.textContent = t("forms.preparedCopyCleared");
     render();
     prepare.focus();
   };
-  save.onclick = event => run(save, status, "等待选择保存位置…", () => host.invoke(event, "saveBackup", text));
-  remind.onclick = event => run(remind, notice, "正在请求系统提醒…", () => host.invoke(event, "showReminder"));
-  open.onclick = event => run(open, status, "等待选择备份…", async () => {
+  save.onclick = event => run(save, status, t("forms.chooseWhereToSave"), () => host.invoke(event, "saveBackup", text));
+  remind.onclick = event => run(remind, notice, t("forms.requestingASystemReminder"), () => host.invoke(event, "showReminder"));
+  open.onclick = event => run(open, status, t("forms.waitingForBackupSelection"), async () => {
     let handedOff = false;
     const result = await host.invoke(event, "openBackup", parsed => {
       if (!current() || importing()) return false;

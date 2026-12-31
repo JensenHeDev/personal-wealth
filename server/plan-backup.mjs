@@ -1,10 +1,11 @@
+import { problem } from "./messages.mjs";
 import { validKey, validMonth, validatePlan } from "./planning.mjs";
 import { validDate } from "./money.mjs";
 import { ruleFields, validateRule } from "./recurring.mjs";
 import { templateFields, validateTemplate } from "./templates.mjs";
 
 function ensure(valid) {
-  if (!valid) throw new Error("备份中的预算、账单或收付款关联无效，已停止恢复");
+  if (!valid) throw problem("backup.plans");
 }
 
 export function indexAccounts(rows) {

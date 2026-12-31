@@ -1,3 +1,4 @@
+import { t as msg } from "../public/js/i18n.js";
 import { nextTick, ref } from "vue";
 import type { Issue } from "./model";
 
@@ -23,7 +24,7 @@ export function useForm() {
     try { await action(); }
     catch (error) {
       conflict.value = (error as { status?: number }).status === 409;
-      await warn(error instanceof Error ? error.message : "保存失败，请稍后重试");
+      await warn(error instanceof Error ? error.message : msg("entry.saveFailedTryAgainLater"));
     } finally { busy.value = false; }
   }
   return { form, busy, issue, conflict, warn, invalid, run };

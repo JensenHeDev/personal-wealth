@@ -58,7 +58,7 @@ final class LedgerActions {
                     continue;
                 }
                 shortcuts.add(new ShortcutInfo.Builder(activity, name)
-                    .setShortLabel(settings ? (bundled ? "打开设置" : "连接设置") : "快速盘点")
+                    .setShortLabel(settings ? (bundled ? activity.getString(R.string.ledger_settings) : activity.getString(R.string.ledger_connection)) : activity.getString(R.string.ledger_checkin))
                     .setIcon(Icon.createWithResource(activity, activity.getApplicationInfo().icon))
                     .setIntent(intent(name)).build());
             }
@@ -90,15 +90,15 @@ final class LedgerActions {
         }
         NotificationManager manager = activity.getSystemService(NotificationManager.class);
         if (Build.VERSION.SDK_INT >= 26) {
-            manager.createNotificationChannel(new NotificationChannel(CHANNEL, "账本提醒", NotificationManager.IMPORTANCE_LOW));
+            manager.createNotificationChannel(new NotificationChannel(CHANNEL, activity.getString(R.string.ledger_channel), NotificationManager.IMPORTANCE_LOW));
             NotificationChannel channel = manager.getNotificationChannel(CHANNEL);
             if (channel == null || channel.getImportance() == NotificationManager.IMPORTANCE_NONE) return "PERMISSION_DENIED";
         }
         PendingIntent click = PendingIntent.getActivity(activity, 1, intent("reminder-click"),
             PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         manager.notify(1, new NotificationCompat.Builder(activity, CHANNEL)
-            .setSmallIcon(android.R.drawable.ic_popup_reminder).setContentTitle("个人账本")
-            .setContentText("记得打开账本，完成今日记录。").setAutoCancel(true).setSilent(true)
+            .setSmallIcon(android.R.drawable.ic_popup_reminder).setContentTitle(activity.getString(R.string.ledger_title))
+            .setContentText(activity.getString(R.string.ledger_reminder)).setAutoCancel(true).setSilent(true)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setContentIntent(click).build());
         lastReminder = SystemClock.elapsedRealtime();
         return null;

@@ -27,7 +27,7 @@ const result = await build({
   },
 });
 if (result.output.length !== 1 || result.output[0].type !== "chunk") throw Error("组件应生成一个独立的 ES 模块");
-if (result.output[0].imports.some(path => !/^\.\.\/(format|ledger|icons)\.js$/.test(path))) {
+if (result.output[0].imports.some(path => !/^\.\.\/(format|ledger|icons|i18n)\.js$/.test(path))) {
   throw Error("组件只能引用相对路径的原生模块");
 }
 const files = {

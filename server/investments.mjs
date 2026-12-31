@@ -1,3 +1,4 @@
+import { problem } from "./messages.mjs";
 import { randomUUID } from "node:crypto";
 import { getDb } from "./db.mjs";
 import { getLocalDateString, getNowTimestampString, validDate } from "./money.mjs";
@@ -30,7 +31,7 @@ function blank(account, rows, now) {
 
 function parse(account, rows, body, now) {
   const { kind, trade_day, event_id } = body;
-  if (!actions.includes(kind)) throw new Error("请选择投资操作");
+  if (!actions.includes(kind)) throw problem("trade.action");
   const e = { ...blank(account, rows, now), event_id, trade_day, kind, note: String(body.note ?? "").trim() };
   if (kind === "opening") {
     e.units = fixed(body.shares);
@@ -48,7 +49,7 @@ function parse(account, rows, body, now) {
     e.amount_cents = planMoney(body.amount_yuan);
     if (body.cash_id != null) e.cash_id = Number(body.cash_id);
   }
-  if (body.cash_id != null && !transfers.includes(kind)) throw new Error("只有出入金可以关联现金账户");
+  if (body.cash_id != null && !transfers.includes(kind)) throw problem("trade.link");
   return e;
 }
 
@@ -71,7 +72,7 @@ async function cashLeg(db, statements, user, row, body, reverse, today) {
   let tx = await getTransaction(db, user, id);
   if (!reverse) {
     const bank = await db.get("SELECT * FROM fund_accounts WHERE user_id=? AND id=?", [user, row.cash_id]);
-    if (!bank?.ledger_since || row.trade_day !== today) throw new Error("仅当天出入金可关联已开启流水的现金账户");
+    if (!bank?.ledger_since || row.trade_day !== today) throw problem("trade.today");
     const delta = row.kind === "deposit" ? -row.amount_cents : row.amount_cents;
     tx = { transaction_id: id, kind: "adjustment", mode: "account", posted_on: today,
       fund_id: bank.id, amount_cents: row.amount_cents, before_cents: bank.balance_cents,
@@ -84,9 +85,9 @@ async function cashLeg(db, statements, user, row, body, reverse, today) {
 
 export async function saveInvestment(user, body, reverse) {
   const db = await getDb(), now = getNowTimestampString(), today = now.slice(0,10);
-  if (!validKey(body.event_id)) throw new Error("投资流水编号无效");
+  if (!validKey(body.event_id)) throw problem("trade.id");
   const account = await db.get("SELECT * FROM fund_accounts WHERE user_id=? AND id=?", [user, Number(body.fund_id)]);
-  if (!isInvestment(account)) throw new Error("请选择股票或基金账户");
+  if (!isInvestment(account)) throw problem("trade.account");
   const rows = await history(db, user, account.id);
   const requested = reverse ? null : parse(account, rows, body, now);
   const find = () => db.get("SELECT * FROM investment_events WHERE user_id=? AND event_id=?", [user, body.event_id]);
@@ -103,22 +104,22 @@ export async function saveInvestment(user, body, reverse) {
     if (reverse) {
       if (!saved || saved.fund_id !== account.id || !actions.includes(saved.kind) ||
           rows.findLast(r => !r.reversed_on && actions.includes(r.kind))?.event_id !== saved.event_id) {
-        throw new Error("请从最后登记的投资操作开始撤销");
+        throw problem("trade.order");
       }
-      if (saved.kind === "opening") throw new Error("已确认的期初不能直接撤销");
+      if (saved.kind === "opening") throw problem("trade.reverse");
       rows.find(r => r.event_id === saved.event_id).reversed_on = today;
       statements.push({ sql: "UPDATE investment_events SET reversed_on=? WHERE user_id=? AND event_id=?",
         params: [today, user, saved.event_id] });
     } else {
       validateEvent(requested, today);
       if (requested.kind === "opening" && account.shares_micros && account.shares_micros !== requested.units) {
-        throw new Error("期初份额与当前持仓不同，请先核对账户");
+        throw problem("trade.units");
       }
       if (requested.kind !== "opening" && (!account.investment_since || requested.trade_day < account.investment_since)) {
-        throw new Error("请先确认期初，交易日不能早于期初");
+        throw problem("trade.start");
       }
       if (requested.kind === "manual" && !portfolio([...rows.filter(e => e.trade_day <= requested.trade_day)])?.units) {
-        throw new Error("该交易日没有持仓，无需盘点单价");
+        throw problem("trade.empty");
       }
       rows.push(requested);
       statements.push(insertEvent(user, requested));
@@ -139,14 +140,14 @@ export async function applyQuote(db, account, quote) {
   const now = getNowTimestampString(), day = quote.quoteTime?.slice(0,10) ?? "";
   const units = account.shares_micros || quantize(account.shares, 6);
   const val = valuation(units, quote), kind = quoteKind(account.category, quote);
-  if (!validDate(day) || day > getLocalDateString()) throw new Error("行情交易日无效，已保留原值");
+  if (!validDate(day) || day > getLocalDateString()) throw problem("trade.date");
   if (account.investment_since) {
-    if (day < account.investment_since) throw new Error("报价早于期初，已保留原值");
+    if (day < account.investment_since) throw problem("trade.early");
     const rows = await history(db, account.user_id, account.id);
     const sameDay = rows.filter(e => e.trade_day === day && quotes.includes(e.kind));
     const last = sameDay.at(-1);
     if (last && ((sameDay.some(e => e.kind === "confirmed") && kind === "estimate") ||
-        (last.kind === kind && last.quote_time > quote.quoteTime))) throw new Error("已有更新或已确认的行情");
+        (last.kind === kind && last.quote_time > quote.quoteTime))) throw problem("trade.newer");
     const e = { ...blank(account, rows, now), event_id: randomUUID(), kind, trade_day: day,
       price: val.navMicros, source: quote.source, quote_time: quote.quoteTime };
     const statements = [];
@@ -165,7 +166,7 @@ export async function applyQuote(db, account, quote) {
   }
   if ((account.price_day > day && (account.price_kind !== "manual" || account.balance_cents)) ||
       (account.price_day === day && ((account.price_kind === "confirmed" && kind === "estimate") ||
-      (account.price_kind === kind && account.quote_updated_at > quote.quoteTime)))) throw new Error("已有更新或已确认的行情");
+      (account.price_kind === kind && account.quote_updated_at > quote.quoteTime)))) throw problem("trade.newer");
   const r = await db.run(`UPDATE fund_accounts SET revision=revision+1, shares_micros=?, balance_cents=?,
     daily_pnl_cents=0, value_change_cents=?, quote_nav_micros=?, quote_change_pct=?, price_kind=?, price_day=?,
     quote_source=?, quote_updated_at=?, fetched_at=?, updated_at=? WHERE id=? AND user_id=? AND revision=?`,

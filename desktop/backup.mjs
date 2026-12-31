@@ -3,7 +3,6 @@ import { lstat, open } from "node:fs/promises";
 import path from "node:path";
 
 const limit = 5 * 1024 * 1024; // 与 /api/import 的请求上限一致
-const filters = [{ name: "个人账本 JSON 备份", extensions: ["json"] }];
 
 function checkBackup(text) {
   if (Buffer.byteLength(text) > limit) return "TOO_LARGE";
@@ -50,7 +49,8 @@ async function readBackup(file, current) {
 }
 
 // 路径只来自主进程打开的系统选择器。既不接受调用方路径，也不回传文件名。
-export async function chooseBackup(win, dialog, action, payload, current) {
+export async function chooseBackup(win, dialog, action, payload, current, label = zh => zh) {
+  const filters = [{ name: label("个人账本 JSON 备份", "Personal Ledger JSON backup"), extensions: ["json"] }];
   const save = action === "saveBackup";
   if (save) {
     if (typeof payload?.text !== "string" || Object.keys(payload).length !== 1) {
@@ -61,11 +61,11 @@ export async function chooseBackup(win, dialog, action, payload, current) {
   }
   const result = save
     ? await dialog.showSaveDialog(win, {
-      title: "另存为新的账本备份", defaultPath: "personal-ledger-backup.json", filters,
+      title: label("另存为新的账本备份", "Save a new ledger backup"), defaultPath: "personal-ledger-backup.json", filters,
       properties: ["dontAddToRecent"],
     })
     : await dialog.showOpenDialog(win, {
-      title: "选择个人账本 JSON 备份", filters, properties: ["openFile", "dontAddToRecent", "noResolveAliases"],
+      title: label("选择个人账本 JSON 备份", "Choose a Personal Ledger JSON backup"), filters, properties: ["openFile", "dontAddToRecent", "noResolveAliases"],
     });
   if (!current()) return { ok: false, code: "PERMISSION_DENIED" };
   if (result.canceled) return { ok: false, code: "CANCELLED" };

@@ -1,3 +1,4 @@
+import { t } from "./i18n.js";
 // Entry, budget, repayment, reserve and refund inputs follow planMoney on the API.
 // Reject extra precision instead of rounding it away in a preview.
 /** @param {string} value */
@@ -10,7 +11,7 @@ export function ledgerCents(value, allowZero = false) {
 }
 
 export const amountError = (allowZero = false) =>
-  "请填写" + (allowZero ? "非负" : "大于 0 的") + "金额，最多两位小数，金额不能超出安全范围";
+  t(allowZero ? "forms.enterNonnegative" : "forms.enterAmount");
 
 export function journalDefaults(month = "") {
   return {

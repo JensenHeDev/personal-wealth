@@ -63,7 +63,9 @@ window.ledgerAndroidReady = (async () => {
       const handled = dispatch("back");
       if (current()) post({ action: "backResult", id: message.id, handled });
     } else if (connection && current() && message.event === "connection-error") {
-      document.getElementById("err").textContent = "暂时无法连接账本，请检查网络和服务地址后重试。";
+      document.getElementById("err").textContent = /^zh(?:-|$)/i.test(navigator.language)
+        ? "暂时无法连接账本，请检查网络和服务地址后重试。"
+        : "Couldn’t connect. Check your network and service address, then try again.";
     } else if (["quick-checkin", "open-settings", "reminder-click"].includes(message.event)) {
       dispatch(message.event);
     } else if (typeof message.ok === "boolean") {

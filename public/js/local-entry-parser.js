@@ -191,6 +191,41 @@ const uncertain = /约|大概|大致|差不多|左右|上下|不到|至少|至�
 const unsupported = /[?？%％()（）]|没|未|不[是要用收付花买支]|取消|计划|打算|预计|转账|借款|还款|分期|定期|周期性/u;
 const multiple = /[\r\n;；]|各|分别|每|\/\s*[天日周月年人次]|[2-9两二三四五六七八九十多]笔|两次/u;
 
+
+// Currency codes adjacent to a number must not become an apparent CNY note.
+const otherCurrencies = new Set((Intl.supportedValuesOf?.("currency") ?? []).filter(code => code !== "CNY"));
+// English quick entry accepts one explicit direction and one exact CNY amount.
+// Keep the original note's case. An ambiguous sentence stays in the editor.
+function englishEntry(input, referenceDate, fail) {
+  const direction = /\b(spent|paid|expense|received|earned|income)\b/gi;
+  const verbs = [...input.matchAll(direction)];
+  if (!verbs.length) return null;
+  if (foreignCurrency.test(input) || /\p{Sc}/u.test(input.replaceAll("¥", "")) ||
+      /\b(?:won|baht|rupees?|francs?|pesos?|ringgit|dirhams?|roubles?|rubles?|rand|bitcoin|btc|eth)\b/i.test(input) ||
+      [...input.matchAll(/\b[a-z]{3}\b/gi)].some(([word]) => otherCurrencies.has(word.toUpperCase()))) {
+    return fail(["UNSUPPORTED_EXPRESSION"]);
+  }
+  if (verbs.length !== 1 || /[\r\n;]|\b(?:each|twice|per|and|plus)\b/i.test(input)) return fail(["MULTIPLE_ENTRIES"]);
+  if (/[?%$€£+~−]|\b(?:not|never|didn.t|about|around|approx\w*|roughly|almost|nearly|or|between|over|under|less|more|plan\w*|will|tomorrow|next|last|ago|weekly|monthly|refund\w*|transfer\w*|repay\w*|borrow\w*|lent|dollars?|euros?|pounds?|yen|bucks?|cents?|usd|eur|jpy|hkd|gbp|cad|aud|sgd|inr|usdt)\b/i.test(input)) {
+    return fail(["UNSUPPORTED_EXPRESSION"]);
+  }
+  const issues = new Set();
+  const dated = parseDate(input.replace(/\b(today|yesterday)\b/gi, word => word.toLowerCase() === "today" ? "今天" : "昨天"), referenceDate, issues);
+  if (issues.size) return fail([...issues]);
+  if (dated.date > referenceDate) return fail(["UNSUPPORTED_DATE"]);
+  const kind = /^(?:spent|paid|expense)$/i.test(verbs[0][1]) ? "expense" : "income";
+  const body = dated.text.replace(direction, " ").replaceAll(separator, " ").trim();
+  const amount = /(?:^|\s|:)(?:(?:CNY|RMB|¥)\s*)?(\d+(?:\.\d{1,2})?)(?:\s*(?:CNY|RMB|yuan))?(?=$|[\s,])/i.exec(body);
+  if (!amount) return fail(["INVALID_AMOUNT"]);
+  const rest = body.slice(0, amount.index) + " " + body.slice(amount.index + amount[0].length);
+  if (/\d/.test(rest)) return fail(["MULTIPLE_ENTRIES"]);
+  if (/[-¥]|\b(?:cny|rmb|yuan)\b/i.test(rest)) return fail(["AMBIGUOUS_AMOUNT"]);
+  const cents = yuanCents(amount[1]);
+  if (!cents || cents > BigInt(Number.MAX_SAFE_INTEGER)) return fail(["INVALID_AMOUNT"]);
+  const note = rest.replace(/^[\s,:]+|[\s,:]+$/g,"").replace(/^(?:for|on|from)\s+/i,"").replace(/\s+/g," ");
+  return {kind, amountCents:Number(cents), date:dated.date, note, issues:[]};
+}
+
 /** 解析草稿。调用方提供 YYYY-MM-DD 的账本日，issues 非空时应请求澄清。 */
 export function parseLedgerText(text, options) {
   const original = typeof text === "string" ? text.trim() : "";
@@ -200,6 +235,8 @@ export function parseLedgerText(text, options) {
   const issues = new Set();
   const input = original.replace(/[０-９．＋－／]/gu, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
     .replaceAll("￥", "¥");
+  const english = englishEntry(input, options?.referenceDate, fail);
+  if (english) return english;
   const dated = parseDate(input, options?.referenceDate, issues);
   if (multiple.test(dated.text)) issues.add("MULTIPLE_ENTRIES");
   if (uncertain.test(dated.text)) issues.add("AMBIGUOUS_AMOUNT");

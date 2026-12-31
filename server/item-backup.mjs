@@ -1,3 +1,4 @@
+import { problem } from "./messages.mjs";
 import { randomUUID } from "node:crypto";
 import { getLocalDateString, validDate } from "./money.mjs";
 import { indexAccounts } from "./plan-backup.mjs";
@@ -7,7 +8,7 @@ import { benefits, cashKey, changeFields, eventFields, insertRow, purposes, stoc
   stockValue, woolFields, woolPnl, woolTypes } from "./items.mjs";
 
 function ensure(ok) {
-  if (!ok) throw new Error("权益兑现、库存数量、估值或关联流水不一致，已停止恢复");
+  if (!ok) throw problem("backup.inventory");
 }
 const natural = n => Number.isSafeInteger(n) && n >= 0;
 const dateOf = stamp => typeof stamp === "string" && stamp.slice(0,10);

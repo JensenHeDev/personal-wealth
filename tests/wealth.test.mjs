@@ -1540,6 +1540,11 @@ test("盘点后仅统计午餐，开启流水后午餐扣 28.50，工资到账 8
   assert.equal(d.snapshots[0].net_worth_cents, base.metrics.netWorthCents);
   assert.equal(d.cashTransactions, undefined);
   const csv = (await client.request("/api/export?format=csv")).data;
+  const englishCsv = (await client.request("/api/export?format=csv&lang=en")).data;
+  assert.match(englishCsv, /Posting start,Opening balance \(CNY\)/);
+  assert.ok(englishCsv.includes(salary.transaction_id) && englishCsv.includes("Income,8000.00,Posted to account"));
+  assert.equal(englishCsv.split("\n").length, csv.split("\n").length);
+  assert.doesNotMatch(englishCsv.split("\n").filter(line => line.startsWith("# ")).join(""), /\p{Script=Han}/u);
   assert.ok(csv.includes("流水生效日,期初余额(元)") && csv.includes(salary.transaction_id) && csv.includes("收入,8000.00,同步账户"));
   assert.equal((await load("expenses")).cashTransactions[0].transaction_id, salary.transaction_id);
   assert.equal((await undo(lunch, 3)).status, 409);
@@ -3053,6 +3058,74 @@ test("复盘 · 闰月、跨年、无边界、快照间差额及仅登记账单�
   assert.equal((await load()).metrics.cashBalanceCents,99234);
 });
 
+test("双语复盘 · 并发读取同一账本，零损益入金不生成明细，金额和用户录入原样保留", async t => {
+  const {client,post,open,event,save} = await investmentSample(t);
+  await post("snapshots",{snapshot_date:reviewBase(reviewMonth())});
+  await save(open);
+  await save(event("deposit",1,{amount_yuan:"51.03",note:"入金 · Deposit & 买入"}));
+  const read = async (language, url="/api/dashboard?scope=review") => {
+    const response = await client.request(url, {extraHeaders:{"Accept-Language":language}});
+    assert.equal(response.status,200,response.data.error);
+    return response.data;
+  };
+  const [zh,en] = await Promise.all([read("zh-CN"),read("en")]);
+  for (const result of [zh,en]) {
+    assert.equal(part(result.review,"investment").rows.length,0);
+    const funding = part(result.review,"funding");
+    assert.equal(funding.cents,5103);
+    assert.match(funding.rows[0].label,/入金 · Deposit & 买入/);
+  }
+  assert.notEqual(part(en.review,"funding").rows[0].label,part(zh.review,"funding").rows[0].label);
+  await save(event("buy",2,{shares:"5",price:"4",fee_yuan:"1"}));
+  const [cn,us] = await Promise.all([read("zh-CN"),read("en-US")]);
+  const facts = report => JSON.parse(JSON.stringify(report, (key,value) =>
+    key === "label" || key === "warnings" ? undefined : value));
+  assert.deepEqual(cn.metrics,us.metrics);
+  assert.deepEqual(facts(cn.review),facts(us.review));
+  assert.equal(part(us.review,"investment").rows.length,1);
+  assert.match(part(us.review,"investment").rows[0].label,/Buy/);
+  const csv = await read("en","/api/review?format=csv&period=" + reviewMonth());
+  assert.match(csv,/Financial review/);
+  assert.match(csv,/入金 · Deposit & 买入/);
+  assert.equal((await readReview(client)).explained,us.review.explained);
+});
+
+test("语言隔离 · 注册默认账户按语言命名，切换语言不重命名，错误独立返回", async t => {
+  const { server, baseUrl } = await startTestServer();
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const client = createClient(baseUrl);
+  const register = (language,username) => client.request("/api/auth/register",{
+    method:"POST", body:{username,password:randomUUID()}, extraHeaders:{"Accept-Language":language},
+  });
+  const [zh,en] = await Promise.all([register("zh-CN","x"),register("en","x")]);
+  assert.match(zh.data.error,/用户名/);
+  assert.match(en.data.error,/username/);
+  assert.equal((await register("en","模拟账号")).status,200);
+  const dashboard = (await client.request("/api/dashboard")).data;
+  assert.equal(dashboard.user.username,"模拟账号");
+  const send = (language,path,body,key) => client.request("/api/" + path, {
+    method:"POST", body, extraHeaders:{"Accept-Language":language, ...(key ? {"X-Idempotency-Key":key} : {})},
+  });
+  const invalid = {expense_date:dashboard.today,category:"dining",amount_yuan:"1.001"};
+  const [a,b] = await Promise.all(["en","zh-CN"].map(lang=>send(lang,"expenses",invalid)));
+  assert.equal(a.status,400);
+  assert.match(a.data.error,/decimal places/);
+  assert.match(b.data.error,/两位小数/);
+  const batch = {category:"stock", items:[{ticker:"Bad代码",shares:1},{ticker:"",shares:0}]};
+  const key = randomUUID();
+  const zhBatch = await send("zh-CN","fund-accounts/batch",batch,key);
+  const enBatch = await send("en","fund-accounts/batch",batch,key);
+  assert.match(zhBatch.data.failed[0].reason,/代码格式/);
+  assert.equal(enBatch.data.failed[0].ticker,"Bad代码");
+  assert.match(enBatch.data.failed[0].reason,/Invalid stock code/);
+  assert.equal(enBatch.data.failed[1].ticker,"(empty)");
+  assert.equal(enBatch.data.deduplicated,true);
+  const invalidReview = await client.request("/api/review?period=bad&lang=en");
+  assert.equal(invalidReview.status,400);
+  assert.match(invalidReview.data.error,/Choose a valid month or year/);
+  assert.ok(dashboard.fundAccounts.some(a => a.name === "Debit card"));
+});
+
 test("复盘 · 投资日历区分本金与损益，不重复计入现金、分红、估值和手续费",async t => {
   const {client,post,bank,open,event,save,send} = await investmentSample(t);
   await post("snapshots",{snapshot_date:reviewBase(reviewMonth())});
@@ -3407,6 +3480,12 @@ test("分页 · 权益按有效日归属，局部刷新关联返现，导入批�
   const res=await post("statement-batches",body);
   assert.equal(res.status,200,res.data.error);
   const filtered=await pageOf(client,"expenses","q=微信导入");
+  assert.equal((await query("q=COUPON")).page.total,13);
+  for (const term of ["wechat import","statistics only","food and dining","expense","餐饮美食"]) {
+    const english=await pageOf(client,"expenses","q="+encodeURIComponent(term));
+    assert.deepEqual(english.cashTransactions,filtered.cashTransactions,term);
+  }
+  assert.equal((await pageOf(client,"expenses","q=income")).page.total,1);
   assert.equal(filtered.page.total,1);
   assert.equal(filtered.cashTransactions[0].batch_id,body.batch_id);
   assert.equal(filtered.cashTransactions[0].line_no,2);

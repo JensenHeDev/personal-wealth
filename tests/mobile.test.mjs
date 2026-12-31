@@ -57,6 +57,7 @@ async function page(t, options = {}) {
     setAttribute() {}, removeAttribute() {}, addEventListener(name, fn) { handlers[name] = fn; },
   };
   const document = {
+    documentElement: { lang: "zh-CN" },
     getElementById: (id) => fields[id],
     querySelector: (name) => name === ".hint" ? {} : { addEventListener(name, fn) { handlers[name] = fn; } },
   };
@@ -73,7 +74,7 @@ async function page(t, options = {}) {
   const context = createContext({
     document, URL, URLSearchParams, TextEncoder, queueMicrotask,
     location: { href: url.href, hostname: url.hostname, search: url.search, replace: (s) => redirects.push(s) },
-    navigator: { userActivation: options.old ? undefined : { isActive: true } },
+    navigator: { language: options.locale ?? "zh-CN", userActivation: options.old ? undefined : { isActive: true } },
     localStorage: {
       getItem() { if (options.storageError) throw new Error(); return options.saved; },
       setItem(key, value) { assert.equal(key, "personal_ledger_server_url"); stored.push(value); },
@@ -118,6 +119,18 @@ test("无桥、非 Android、子框架、同名远端、地址变化与握手超
   assert.deepEqual(await invokeNative("showReminder"), unsupported);
   p.context.location.href = origin + "/";
   assert.deepEqual(getCapabilities(), none);
+});
+
+test("Android connection follows the device locale without granting ledger capabilities", async t => {
+  const p = await page(t, { href: origin + "/", form: true, locale: "fr-FR", ready: "https://unit.invalid" });
+  assert.equal(p.document.documentElement.lang, "en");
+  assert.equal(p.fields["btn-go"].textContent, "Connect");
+  assert.deepEqual(getCapabilities(), none);
+  p.input.value = "http://unit.invalid";
+  await p.submit();
+  assert.match(p.fields.err.textContent, /^Enter a valid HTTPS/);
+  p.send({ event:"connection-error", id:0 });
+  assert.match(p.fields.err.textContent, /network/);
 });
 
 test("Android 连接设置可重试，使用独立账本视图且不授予原生桥能力", async (t) => {

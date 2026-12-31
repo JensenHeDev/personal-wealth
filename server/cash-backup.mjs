@@ -1,3 +1,4 @@
+import { problem } from "./messages.mjs";
 import { billKind, deltas, expenseCategories, isCash, netDebt, transactionFields, validAccounts } from "./cash.mjs";
 import { importPaymentHistory } from "./migrations.mjs";
 import { getLocalDateString, validDate } from "./money.mjs";
@@ -5,7 +6,7 @@ import { indexAccounts } from "./plan-backup.mjs";
 import { validKey } from "./planning.mjs";
 
 function ensure(condition) {
-  if (!condition) throw new Error("备份中的流水、期初余额或消费关联不一致，已停止恢复");
+  if (!condition) throw problem("backup.cash");
 }
 
 // A v5 repayment already changed the debt. Attach its credit ID without

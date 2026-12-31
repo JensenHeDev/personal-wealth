@@ -1,3 +1,4 @@
+import { t } from "../i18n.js";
 import { fetchPage } from "../pages.js";
 import { itemList, bindItems } from "./item-list.js";
 import { WOOL_TYPE_LABELS, escapeHtml, formatMoney, pnlClass } from "../format.js";
@@ -11,9 +12,9 @@ function daySummary() {
   const targetDay = state.woolFilterDate || today;
   const net = types.reduce((sum,r)=>sum+(r.effective_status==="pending" ? 0 : r.day_cents),0);
   const face = types.reduce((sum,r)=>sum+(r.effective_status==="pending" ? r.face_cents : 0),0);
-  return `<div class="text-muted" style="font-size:12px;">${escapeHtml(targetDay)} 当天结余（兑现及过期净额）</div>
+  return `<div class="text-muted" style="font-size:12px;">${escapeHtml(targetDay)} ${t("wool.dailyNetRewardsIncludingExpiries")}</div>
     <div class="metric-big num ${pnlClass(net)}">${formatMoney(net,{masked:state.masked,showSign:true})}</div>
-    <div class="text-subtle num" style="font-size:12px;margin-top:4px;">该日待兑现面值 ${formatMoney(face,{masked:state.masked})}</div>`;
+    <div class="text-subtle num" style="font-size:12px;margin-top:4px;">${t("wool.pendingFaceValueThatDay")} ${formatMoney(face,{masked:state.masked})}</div>`;
 }
 
 export function renderWoolTab(container) {
@@ -32,33 +33,33 @@ export function renderWoolTab(container) {
 
   container.innerHTML = `
     <div class="notice-banner item-banner">
-      <div>节省 <b class="num">${formatMoney(metrics.woolSavingCents,{masked})}</b> · 实际返现及收款
+      <div>${t("wool.savings")} <b class="num">${formatMoney(metrics.woolSavingCents,{masked})}</b> ${t("wool.cashbackAndProceeds")}
         <b class="num">${formatMoney(metrics.woolCashbackCents,{masked})}</b>
-        <p>两项均为累计金额，旧版未分类记录只计净额。仅关联的返现会增加现金和收入。</p></div>
-      <button type="button" class="btn btn-primary btn-sm" id="btn-add-wool">${icons.plus} 领取权益</button>
+        <p>${t("wool.bothTotalsAreCumulativeUnclassified")}</p></div>
+      <button type="button" class="btn btn-primary btn-sm" id="btn-add-wool">${icons.plus} ${t("wool.addReward")}</button>
     </div>
     ${metrics.woolExpiring ? `<button type="button" class="plan-help item-alert" data-wool-status="due">
-      ${metrics.woolExpiring} 项权益将在 7 天内到期，最近到期日为 ${escapeHtml(metrics.woolFirstExpiry)} · 查看临期</button>` : ""}
+      ${metrics.woolExpiring} ${t("wool.rewardsExpireWithin7Days")} ${escapeHtml(metrics.woolFirstExpiry)} ${t("wool.viewExpiring")}</button>` : ""}
     <section class="grid-3">
       <div class="card card-compact" id="wool-day"></div>
 
       <div class="card card-compact">
-        <div class="text-muted" style="font-size:12px;">累计权益净额</div>
+        <div class="text-muted" style="font-size:12px;">${t("wool.netRewards")}</div>
         <div class="metric-big num ${pnlClass(metrics.woolTotalRealizedPnlCents)}">
           ${formatMoney(metrics.woolTotalRealizedPnlCents, { masked, showSign: true })}
         </div>
         <div class="text-subtle" style="font-size:12px;margin-top:4px;">
-          仅统计「已售出 / 已兑现 / 已过期」记录
+          ${t("wool.redeemedSoldAndExpiredRewards")}
         </div>
       </div>
 
       <div class="card card-compact">
-        <div class="text-muted" style="font-size:12px;">待用优惠面值（未兑现 · 不当现金）</div>
+        <div class="text-muted" style="font-size:12px;">${t("wool.unusedFaceValueExcludesCash")}</div>
         <div class="metric-big num" style="color:var(--ink-secondary);">
           ${formatMoney(metrics.woolPendingFaceValueCents, { masked })}
         </div>
         <div class="text-subtle num" style="font-size:12px;margin-top:4px;">
-          未售在途垫付成本 ${formatMoney(metrics.woolPendingCostCents, { masked })}
+          ${t("wool.costOfUnsoldItems")} ${formatMoney(metrics.woolPendingCostCents, { masked })}
         </div>
       </div>
     </section>
@@ -66,11 +67,11 @@ export function renderWoolTab(container) {
     <section class="bento-charts-even">
       <div class="card card-compact">
         <div style="font-size:13.5px;font-weight:600;color:var(--ink);margin-bottom:12px;">
-          各类权益兑现净额
+          ${t("wool.netRewardsByType")}
         </div>
         ${
           typeBreakdown.length === 0
-            ? `<div class="empty-box" style="padding:18px;">暂无已兑现收益记录。</div>`
+            ? `<div class="empty-box" style="padding:18px;">${t("wool.noRedeemedRewardsYet")}</div>`
             : `<div class="bar-compare-list">
                 ${typeBreakdown
                   .map(([type, pnl]) => {
@@ -101,17 +102,17 @@ export function renderWoolTab(container) {
       <div class="card card-compact" style="display:flex;flex-direction:column;justify-content:space-between;">
         <div>
           <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:10px;">
-            <span style="font-size:13.5px;font-weight:600;color:var(--ink);">兑现转化进度</span>
-            <span class="num" style="font-size:13px;font-weight:600;color:var(--gain);">${convertPct}% 已兑现</span>
+            <span style="font-size:13.5px;font-weight:600;color:var(--ink);">${t("wool.redemptionRate")}</span>
+            <span class="num" style="font-size:13px;font-weight:600;color:var(--gain);">${convertPct}${t("wool.percentRedeemed")}</span>
           </div>
           <div class="bar-track" style="height:10px;">
             <div class="bar-fill" style="width:${convertPct}%;background:var(--gain);"></div>
           </div>
         </div>
         <div class="num" style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:16px;padding-top:12px;border-top:1px solid var(--border);font-size:12px;">
-          <div><div class="text-subtle">总记录</div><strong style="font-size:16px;color:var(--ink);">${count}</strong> 笔</div>
-          <div><div class="text-subtle">已兑现</div><strong style="font-size:16px;color:var(--gain);">${soldCount}</strong> 笔</div>
-          <div><div class="text-subtle">待兑现</div><strong style="font-size:16px;color:var(--ink-secondary);">${pendingCount}</strong> 笔</div>
+          <div><div class="text-subtle">${t("wool.total")}</div><strong style="font-size:16px;color:var(--ink);">${count}</strong> ${t("chart.entries")}</div>
+          <div><div class="text-subtle">${t("wool.redeemed")}</div><strong style="font-size:16px;color:var(--gain);">${soldCount}</strong> ${t("chart.entries")}</div>
+          <div><div class="text-subtle">${t("wool.pending")}</div><strong style="font-size:16px;color:var(--ink-secondary);">${pendingCount}</strong> ${t("chart.entries")}</div>
         </div>
       </div>
     </section>
@@ -119,8 +120,8 @@ export function renderWoolTab(container) {
     <section class="card card-fill">
       <div class="card-header">
         <div>
-          <h2 class="card-title">权益明细</h2>
-          <p class="card-subtitle">按兑现日、过期次日或领取日筛选。旧记录沿用原日期。</p>
+          <h2 class="card-title">${t("wool.rewardDetails")}</h2>
+          <p class="card-subtitle">${t("wool.filterByRedemptionDateThe")}</p>
         </div>
       </div>
 
@@ -128,37 +129,37 @@ export function renderWoolTab(container) {
         <div class="filter-group">
           <button type="button" class="btn ${
             quickRange === "all" ? "btn-primary" : "btn-secondary"
-          } btn-sm" data-wool-range="all">全部 (${count})</button>
+          } btn-sm" data-wool-range="all">${t("accounts.all")}${count})</button>
           <button type="button" class="btn ${
             quickRange === "today" ? "btn-primary" : "btn-secondary"
-          } btn-sm" data-wool-range="today">今天</button>
+          } btn-sm" data-wool-range="today">${t("overview.today")}</button>
           <button type="button" class="btn ${
             quickRange === "7d" ? "btn-primary" : "btn-secondary"
-          } btn-sm" data-wool-range="7d">近 7 天</button>
+          } btn-sm" data-wool-range="7d">${t("wool.last7Days")}</button>
           <button type="button" class="btn ${
             quickRange === "30d" ? "btn-primary" : "btn-secondary"
-          } btn-sm" data-wool-range="30d">近 30 天</button>
+          } btn-sm" data-wool-range="30d">${t("wool.last30Days")}</button>
           <input type="date" id="wool-date-picker" class="input input-sm num date-input-mobile" data-empty="${
             quickRange === "date" && filterDate ? "false" : "true"
           }" style="width:auto;" value="${escapeHtml(
             quickRange === "date" ? filterDate : ""
-          )}" title="按具体某天筛选" />
+          )}" title="${t("wool.filterByDate")}" />
         </div>
         <div class="filter-group">
-          <input type="search" id="wool-search-input" aria-label="搜索权益名称或备注" data-search-input class="input input-sm" style="width:168px;" value="${escapeHtml(
+          <input type="search" id="wool-search-input" aria-label="${t("wool.searchRewardNamesOrNotes")}" data-search-input class="input input-sm" style="width:168px;" value="${escapeHtml(
             state.woolSearch || ""
-          )}" placeholder="搜索项目/备注 (/)" />
+          )}" placeholder="${t("wool.nameOrNote")}" />
           <button type="button" class="btn ${
             statusFilter === "all" ? "btn-primary" : "btn-secondary"
-          } btn-sm" data-wool-status="all">全部状态</button>
+          } btn-sm" data-wool-status="all">${t("wool.allStatuses")}</button>
           <button type="button" class="btn ${
             statusFilter === "pending" ? "btn-primary" : "btn-secondary"
-          } btn-sm" data-wool-status="pending">待兑现 (${pendingCount})</button>
+          } btn-sm" data-wool-status="pending">${t("wool.pendingLabel")}${pendingCount})</button>
           <button type="button" class="btn ${
             statusFilter === "sold" ? "btn-primary" : "btn-secondary"
-          } btn-sm" data-wool-status="sold">已兑现 (${soldCount})</button>
-          <button type="button" class="btn ${statusFilter === "expired" ? "btn-primary" : "btn-secondary"} btn-sm" data-wool-status="expired">已过期</button>
-          <button type="button" class="btn ${statusFilter === "due" ? "btn-primary" : "btn-secondary"} btn-sm" data-wool-status="due">临期</button>
+          } btn-sm" data-wool-status="sold">${t("wool.redeemedLabel")}${soldCount})</button>
+          <button type="button" class="btn ${statusFilter === "expired" ? "btn-primary" : "btn-secondary"} btn-sm" data-wool-status="expired">${t("wool.expired")}</button>
+          <button type="button" class="btn ${statusFilter === "due" ? "btn-primary" : "btn-secondary"} btn-sm" data-wool-status="due">${t("wool.expiring")}</button>
         </div>
       </div>
 
@@ -189,7 +190,7 @@ export function renderWoolTab(container) {
     const {page,woolRecords,filteredNet} = state.dashboard;
     syncFilters();
     container.querySelector("#wool-day").innerHTML = daySummary();
-    summary.textContent = "筛选结果 "+page.total+" 笔 · 净额 "+formatMoney(filteredNet,{masked,showSign:true});
+    summary.textContent = `${t("wool.results")} `+page.total+` ${t("wool.entriesNet")} `+formatMoney(filteredNet,{masked,showSign:true});
     results.innerHTML = itemList({...page,items:woolRecords},true);
     bindItems(results,true);
     bindPaginationEvents(results,"wool",page,woolPage=>update({woolPage}));

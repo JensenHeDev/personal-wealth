@@ -1,3 +1,5 @@
+import { currentLanguage, t } from "./i18n.js";
+
 export const newBusinessId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)),
   n => n.toString(16).padStart(2, "0")).join("");
 
@@ -21,6 +23,7 @@ export function clearModalRequestKey() {
 export async function apiFetch(url, options = {}) {
   const method = (options.method || "GET").toUpperCase();
   const headers = {
+    "Accept-Language": currentLanguage(),
     ...(options.headers || {}),
   };
   if (ledgerOwner && !url.startsWith("/api/auth/")) headers["X-Ledger-Owner"] = String(ledgerOwner);
@@ -46,16 +49,16 @@ export async function apiFetch(url, options = {}) {
 
   const data = await res.json().catch(() => null);
   if (!res.ok) {
-    const err = new Error(data?.error || `请求失败 (${res.status})`);
+    const err = new Error(data?.error || t("api.failed", { status:res.status }));
     err.status = res.status;
     throw err;
   }
   // A proxy can return a login page or a truncated response with HTTP 200.
   // The older upload handshake returns a descriptor instead of an ok flag.
-  if (!data || typeof data !== "object" || Array.isArray(data)) throw Error("服务响应无效，请核对账本后重试");
+  if (!data || typeof data !== "object" || Array.isArray(data)) throw Error(t("api.invalid"));
   const upload = url === "/api/import/start" && typeof data.upload === "string" &&
     Number.isSafeInteger(data.partBytes) && data.partBytes > 0 && Array.isArray(data.received);
-  if (method !== "GET" && data.ok !== true && !upload) throw Error("未收到保存确认，请先核对账本");
+  if (method !== "GET" && data.ok !== true && !upload) throw Error(t("api.unconfirmed"));
   // Notify sibling tabs only after the server acknowledges a mutation.
   // No form contents, identifiers or account data leave this page.
   if (method !== "GET" && ledgerOwner && !url.startsWith("/api/auth/")) {

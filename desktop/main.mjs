@@ -123,8 +123,10 @@ async function loadTargetIntoMainWindow(cfg) {
     return;
   }
   // 分区和预加载脚本在窗口创建时固定。即使配置的云端地址碰巧也是回环地址，也不授予本机能力。
+  const text = desktopText(cfg);
   const win = createLedgerWindow(target, local);
-  win.setTitle(local ? "Personal Ledger · 本地离线模式" : `Personal Ledger · 云端同步 (${new URL(target).host})`);
+  win.setTitle(local ? text("Personal Ledger · 本地离线模式", "Personal Ledger · Local") :
+    text("Personal Ledger · 云端同步", "Personal Ledger · Cloud") + ` (${new URL(target).host})`);
   try {
     await win.loadURL(target);
   } catch {
@@ -132,9 +134,9 @@ async function loadTargetIntoMainWindow(cfg) {
     win.show();
     dialog.showMessageBox(win, {
       type: "warning",
-      title: "无法连接账本",
-      message: "未能打开账本页面。",
-      detail: "你可以在菜单「连接模式」中检查网址或切换回本地离线模式。",
+      title: text("无法连接账本", "Cannot reach the ledger"),
+      message: text("未能打开账本页面。", "The ledger page could not be opened."),
+      detail: text("你可以在菜单「连接模式」中检查网址或切换回本地离线模式。", "Check the address or choose local mode in the Connection menu."),
     });
   }
 }
@@ -164,13 +166,13 @@ function openConnectModal() {
   connectWindow = new BrowserWindow({
     useContentSize: true,
     width: 484,
-    height: 416,
+    height: 464,
     resizable: false,
     minimizable: false,
     maximizable: false,
     parent: mainWindow || undefined,
     modal: Boolean(mainWindow),
-    title: "连接模式设置 · Personal Ledger",
+    title: desktopText(loadConfig())("连接模式设置 · Personal Ledger", "Connection settings · Personal Ledger"),
     icon: path.join(__dirname, "assets", "icon.ico"),
     autoHideMenuBar: true,
     backgroundColor: getWindowBackgroundColor(),
@@ -185,8 +187,8 @@ function openConnectModal() {
   });
   attachConnection(connectWindow, fileUrl, {
     "desktop:get-config": () => {
-      const { mode, cloudUrl } = loadConfig();
-      return { mode, cloudUrl };
+      const cfg = loadConfig();
+      return { mode: cfg.mode, cloudUrl: cfg.cloudUrl, locale: desktopText(cfg)("zh-CN", "en") };
     },
     "desktop:save-config": saveConnection,
     "desktop:close-connect": () => connectWindow.close(),
@@ -197,14 +199,21 @@ function openConnectModal() {
   });
 }
 
+function desktopText(cfg) {
+  const english = cfg.language === "en" ||
+    (cfg.language !== "zh-CN" && !/^zh(?:-|$)/i.test(app.getLocale()));
+  return (zh, en) => english ? en : zh;
+}
+
 function buildMenu(cfg) {
+  const text = desktopText(cfg);
   const isCloud = cfg.mode === "cloud" && Boolean(cfg.cloudUrl);
   const template = [
     {
-      label: "连接模式",
+      label: text("连接模式", "Connection"),
       submenu: [
         {
-          label: "本地离线模式（本机 SQLite）",
+          label: text("本地离线模式（本机 SQLite）", "Local mode (SQLite)"),
           type: "radio",
           checked: !isCloud,
           click: async () => {
@@ -215,7 +224,7 @@ function buildMenu(cfg) {
           },
         },
         {
-          label: isCloud ? `云端同步模式 (${cfg.cloudUrl})` : "云端同步模式（未配置网址）",
+          label: isCloud ? text("云端同步模式", "Cloud mode") + ` (${cfg.cloudUrl})` : text("云端同步模式（未配置网址）", "Cloud mode (no URL)"),
           type: "radio",
           checked: isCloud,
           click: async () => {
@@ -232,12 +241,12 @@ function buildMenu(cfg) {
         },
         { type: "separator" },
         {
-          label: "配置云端网址 / 切换模式…",
+          label: text("配置云端网址 / 切换模式…", "Service address and mode…"),
           accelerator: "CmdOrCtrl+,",
           click: () => openConnectModal(),
         },
         {
-          label: "打开本地数据目录（备份 wealth.db）",
+          label: text("打开本地数据目录（备份 wealth.db）", "Open data folder (back up wealth.db)"),
           click: () => {
             const dataDir = path.join(app.getPath("userData"), "data");
             fs.mkdirSync(dataDir, { recursive: true });
@@ -245,48 +254,48 @@ function buildMenu(cfg) {
           },
         },
         { type: "separator" },
-        { label: "退出", role: "quit" },
+        { label: text("退出", "Quit"), role: "quit" },
       ],
     },
     {
-      label: "账本",
+      label: text("账本", "Ledger"),
       submenu: [
-        { label: "总览与快照", accelerator: "CmdOrCtrl+1", click: () => sendMenuAction("tab", "overview") },
-        { label: "资金与负债", accelerator: "CmdOrCtrl+2", click: () => sendMenuAction("tab", "accounts") },
-        { label: "每日消费", accelerator: "CmdOrCtrl+3", click: () => sendMenuAction("tab", "expenses") },
-        { label: "薅羊毛", accelerator: "CmdOrCtrl+4", click: () => sendMenuAction("tab", "wool") },
-        { label: "囤货估值", accelerator: "CmdOrCtrl+5", click: () => sendMenuAction("tab", "stockpile") },
+        { label: text("总览与快照", "Overview and snapshots"), accelerator: "CmdOrCtrl+1", click: () => sendMenuAction("tab", "overview") },
+        { label: text("资金与负债", "Accounts"), accelerator: "CmdOrCtrl+2", click: () => sendMenuAction("tab", "accounts") },
+        { label: text("每日消费", "Transactions"), accelerator: "CmdOrCtrl+3", click: () => sendMenuAction("tab", "expenses") },
+        { label: text("薅羊毛", "Rewards"), accelerator: "CmdOrCtrl+4", click: () => sendMenuAction("tab", "wool") },
+        { label: text("囤货估值", "Inventory"), accelerator: "CmdOrCtrl+5", click: () => sendMenuAction("tab", "stockpile") },
         { type: "separator" },
-        { label: "快速盘点…", accelerator: "CmdOrCtrl+K", click: () => sendMenuAction("quick-checkin") },
-        { label: "记录 / 更新今日快照", accelerator: "CmdOrCtrl+S", click: () => sendMenuAction("save-snapshot") },
-        { label: "切换防窥隐藏金额", accelerator: "CmdOrCtrl+Shift+M", click: () => sendMenuAction("toggle-mask") },
+        { label: text("快速盘点…", "Check balances…"), accelerator: "CmdOrCtrl+K", click: () => sendMenuAction("quick-checkin") },
+        { label: text("记录 / 更新今日快照", "Save or update today’s snapshot"), accelerator: "CmdOrCtrl+S", click: () => sendMenuAction("save-snapshot") },
+        { label: text("切换防窥隐藏金额", "Show or hide amounts"), accelerator: "CmdOrCtrl+Shift+M", click: () => sendMenuAction("toggle-mask") },
         { type: "separator" },
-        { label: "偏好设置与备份…", click: () => sendMenuAction("open-settings") },
+        { label: text("偏好设置与备份…", "Preferences and backups…"), click: () => sendMenuAction("open-settings") },
       ],
     },
     {
-      label: "编辑",
+      label: text("编辑", "Edit"),
       submenu: [
-        { label: "撤销", role: "undo" },
-        { label: "重做", role: "redo" },
+        { label: text("撤销", "Undo"), role: "undo" },
+        { label: text("重做", "Redo"), role: "redo" },
         { type: "separator" },
-        { label: "剪切", role: "cut" },
-        { label: "复制", role: "copy" },
-        { label: "粘贴", role: "paste" },
-        { label: "全选", role: "selectAll" },
+        { label: text("剪切", "Cut"), role: "cut" },
+        { label: text("复制", "Copy"), role: "copy" },
+        { label: text("粘贴", "Paste"), role: "paste" },
+        { label: text("全选", "Select all"), role: "selectAll" },
       ],
     },
     {
-      label: "视图",
+      label: text("视图", "View"),
       submenu: [
-        { label: "重新加载", role: "reload" },
-        { label: "强制刷新", role: "forceReload" },
+        { label: text("重新加载", "Reload"), role: "reload" },
+        { label: text("强制刷新", "Force reload"), role: "forceReload" },
         { type: "separator" },
-        { label: "实际大小", role: "resetZoom" },
-        { label: "放大", role: "zoomIn" },
-        { label: "缩小", role: "zoomOut" },
+        { label: text("实际大小", "Actual size"), role: "resetZoom" },
+        { label: text("放大", "Zoom in"), role: "zoomIn" },
+        { label: text("缩小", "Zoom out"), role: "zoomOut" },
         { type: "separator" },
-        { label: "开发者工具", role: "toggleDevTools" },
+        { label: text("开发者工具", "Developer tools"), role: "toggleDevTools" },
       ],
     },
   ];
@@ -302,7 +311,7 @@ function createLedgerWindow(url, local) {
     ...previous?.getNormalBounds(),
     minWidth: 960,
     minHeight: 640,
-    title: "Personal Ledger · 个人资产仪表盘",
+    title: "Personal Ledger",
     icon: path.join(__dirname, "assets", "icon.ico"),
     backgroundColor: getWindowBackgroundColor(),
     show: false,
@@ -322,7 +331,18 @@ function createLedgerWindow(url, local) {
   });
 
   const win = mainWindow;
-  dispatchMenu = attachLedger(win, { url, local, dialog, Notification });
+  dispatchMenu = attachLedger(win, {
+    url, local, dialog, Notification,
+    language: {
+      read: () => loadConfig().language,
+      text: (zh, en) => desktopText(loadConfig())(zh, en),
+      write(language) {
+        const next = { ...loadConfig(), language };
+        saveConfig(next);
+        buildMenu(next);
+      },
+    },
+  });
   win.once("ready-to-show", () => {
     if (maximized) win.maximize();
     win.show();
@@ -336,7 +356,7 @@ async function saveConnection(payload) {
   const input = typeof payload?.cloudUrl === "string" ? payload.cloudUrl.trim().replace(/\/+$/, "") : "";
   const cloudUrl = webUrl(input) ? input : "";
   if (!["local", "cloud"].includes(mode) || (mode === "cloud" && !cloudUrl)) {
-    return { ok: false, error: "请输入有效的 http(s) 网址" };
+    return { ok: false, error: desktopText(loadConfig())("请输入有效的 http(s) 网址", "Enter a valid HTTP or HTTPS address.") };
   }
   const next = { ...loadConfig(), mode, cloudUrl };
   saveConfig(next);

@@ -9,6 +9,18 @@ const STATIC_PATHS = [
   "/icons/maskable-512.png",
   "/js/app.js",
   "/js/api.js",
+  "/js/i18n.js",
+  "/js/locales/csv.js",
+  "/js/locales/statement.js",
+  "/js/locales/forms.js",
+  "/js/locales/entry.js",
+  "/js/locales/views.js",
+  "/js/language.js",
+  "/js/locales/common.js",
+  "/js/locales/settings.js",
+  "/js/locales/review.js",
+  "/js/locales/report.js",
+  "/js/locales/navigation.js",
   "/js/chart.js",
   "/js/effects.js",
   "/js/format.js",
@@ -63,7 +75,7 @@ const STATIC_PATHS = [
   "/vendor/sheetjs/dist/cpexcel.full.mjs",
   "/vendor/sheetjs/xlsx.mjs",
 ];
-const REVISION = "8dc76c1698cecbd1fd862b2981901d1a00ac2922c3583260ce5ba0857223eb1e";
+const REVISION = "ef862095541d45363d81149cf4e806574cf6ce93c9e435c9c9f6cc3a723890c5";
 const CACHE_NAME = `personal-ledger-shell-v2-${REVISION}`;
 const MIME = {
   html: ["text/html"],

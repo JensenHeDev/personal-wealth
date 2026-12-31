@@ -1,14 +1,20 @@
+import { t } from "./i18n.js";
 import { createNativeActionPolicy } from "./native-action-policy.js";
+
+export function serviceLabelKey(href) {
+  const url = new URL(href);
+  if (url.origin === "https://ledger.localhost") return "service.packaged";
+  return ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) ? "service.local" : "service.remote";
+}
 
 // Show the API origin, never URL credentials, paths, queries or fragments.
 // A loopback address tells us where the service listens, not where it stores data.
 export function serviceInfo(href, masked = false) {
   const url = new URL(href);
   const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
-  const packaged = url.origin === "https://ledger.localhost";
   return {
-    label: packaged ? "应用内页面" : local ? "本机地址" : "网络服务",
-    address: masked ? "地址已隐藏" : url.origin,
+    label: t(serviceLabelKey(href)),
+    address: masked ? t("service.hidden") : url.origin,
     insecure: !local && url.protocol === "http:",
   };
 }

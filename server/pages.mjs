@@ -1,3 +1,5 @@
+import { problem } from "./messages.mjs";
+import { translator } from "../public/js/i18n.js";
 import { revised, shift, summaryFields } from "./archive.mjs";
 import { validDate } from "./money.mjs";
 import { validMonth } from "./planning.mjs";
@@ -13,9 +15,9 @@ function pagination({cnt},requested) {
 function filters(today,q,defaultRange) {
   const month = q.get("month") || today.slice(0,7), range = q.get("range") || defaultRange;
   const day = q.get("day") || today;
-  if (!validDate(day) || !validMonth(month)) throw Error("筛选日期无效");
+  if (!validDate(day) || !validMonth(month)) throw problem("filter.date");
   const days = Number(range.replace(/d$/,""));
-  if (!["all","month","date","today","7","14","30","7d","14d","30d"].includes(range)) throw Error("筛选范围无效");
+  if (!["all","month","date","today","7","14","30","7d","14d","30d"].includes(range)) throw problem("filter.range");
   const dates = range === "month" ? [month+"-01",month+"-31"] :
     range === "date" ? [day,day] : range === "today" ? [today,today] :
     [7,14,30].includes(days) ? [shift(today,1-days),today] : ["0000-01-01","9999-12-31"];
@@ -23,9 +25,18 @@ function filters(today,q,defaultRange) {
 }
 const matches = (db,field) => db.dialect === "postgres" ?
   `STRPOS(LOWER(${field}),?)>0` : `INSTR(LOWER(${field}),?)>0`;
-// Labels are application constants, never request parameters.
+// Search both languages regardless of the display preference. Only these
+// catalog constants enter the CASE expressions. The user's query stays bound.
+const english = translator("en");
+const bilingual = (zh, en) => Object.fromEntries(Object.entries(zh).map(([key,value]) =>
+  [key, value + " " + en[key]]));
+const expenseTerms = bilingual(EXPENSE_CATEGORY_LABELS,
+  Object.fromEntries(Object.keys(EXPENSE_CATEGORY_LABELS).map(key => [key, english("category." + key)])));
+const rewardTerms = bilingual(WOOL_TYPE_LABELS, {
+  instant_discount:"Instant discount", coupon:"Coupon", resale:"Resale", cashback:"Cashback", other:"Other rewards",
+});
 const labels = (field,map) => `CASE ${field} ${Object.entries(map).map(([k,v]) =>
-  `WHEN '${k}' THEN '${v}'`).join(" ")} ELSE '' END`;
+  `WHEN '${k}' THEN '${v.replaceAll("'", "''")}'`).join(" ")} ELSE '' END`;
 
 export async function archiveHealth(db,user,today,detail=false) {
   const [stats, recent] = await Promise.all([
@@ -91,7 +102,7 @@ async function wool(db,user,today,q) {
     args.push(shift(today,7));
   } else if (status !== "all") { where += " AND effective_status=?"; args.push(status); }
   if (search) {
-    where += " AND "+matches(db,`item_name||' '||note||' '||item_key||' '||${labels("type",WOOL_TYPE_LABELS)}`);
+    where += " AND "+matches(db,`item_name||' '||note||' '||item_key||' '||${labels("type",rewardTerms)}`);
     args.push(search);
   }
   const [totals,types] = await Promise.all([
@@ -147,10 +158,10 @@ async function expenses(db,user,today,q) {
   if (search) {
     const text = `j.note||' '||j.expense_date||' '||COALESCE(f.name,'')||' '||COALESCE(t.name,'')||' '||
       COALESCE(c.bank_or_platform,'')||' '||COALESCE(c.card_alias,'')||' '||COALESCE(o.note,'')||' '||
-      COALESCE(sr.batch_id,'')||' '||${labels("b.source",{wechat:"微信导入",alipay:"支付宝导入",bank:"银行导入"})}||
-      CASE WHEN j.fund_id IS NULL AND j.credit_id IS NULL THEN ' 仅统计' ELSE '' END||
-      CASE WHEN j.kind='expense' THEN ${labels("j.category",EXPENSE_CATEGORY_LABELS)}
-      ELSE ${labels("j.kind",{income:"收入",refund:"退款",transfer:"转账",repayment:"还款",adjustment:"余额调整"})} END`;
+      COALESCE(sr.batch_id,'')||' '||${labels("b.source",{wechat:"微信导入 WeChat import",alipay:"支付宝导入 Alipay import",bank:"银行导入 Bank import"})}||
+      CASE WHEN j.fund_id IS NULL AND j.credit_id IS NULL THEN ' 仅统计 Statistics only' ELSE '' END||
+      CASE WHEN j.kind='expense' THEN ' 支出 消费 Expense '||${labels("j.category",expenseTerms)}
+      ELSE ${labels("j.kind",{income:"收入 Income",refund:"退款 Refund",transfer:"转账 Transfer",repayment:"还款 Repayment",adjustment:"余额调整 Balance adjustment"})} END`;
     where += " AND "+matches(db,text);
     args.push(search);
   }
@@ -189,6 +200,6 @@ async function expenses(db,user,today,q) {
 
 export async function readPage(db,user,today,scope,q) {
   const fn = {history,wool,expenses}[scope];
-  if (!["history","wool","expenses"].includes(scope)) throw Error("无效的明细类型");
+  if (!["history","wool","expenses"].includes(scope)) throw problem("filter.type");
   return {owner:user,today,...await fn(db,user,today,q)};
 }

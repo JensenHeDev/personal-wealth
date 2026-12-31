@@ -18,6 +18,25 @@ if (process.isMainFrame && location.protocol === "file:" && location.href === ar
     closeWindow: () => ipcRenderer.invoke("desktop:close-connect"),
   });
 } else if (localHome()) {
+  // A new loopback port has a different storage origin. Mirror only this enum
+  // to the local desktop profile, without adding an API to the page bridge.
+  const key = "pw_language";
+  let changed = false;
+  window.addEventListener("change", (event) => {
+    if (!localHome() || !event.target.matches?.("select[data-language]")) return;
+    const value = event.target.value;
+    if (!["system", "zh-CN", "en"].includes(value)) return;
+    changed = true;
+    ipcRenderer.invoke("ledger:language", value).catch(() => {
+      window.dispatchEvent(new Event("ledger-language-unsaved"));
+    });
+  }, true);
+  ipcRenderer.invoke("ledger:language").then(value => {
+    if (changed || !localHome() || !["system", "zh-CN", "en"].includes(value)) return;
+    localStorage.setItem(key, value);
+    window.dispatchEvent(new StorageEvent("storage", { key, newValue: value }));
+  }).catch(() => { /* An older host can still use origin-local storage. */ });
+
   contextBridge.exposeInMainWorld("ledgerNative", {
     getCapabilities: () => localHome() ? {
       onNativeAction: true, showReminder: argument("reminders") === "1", openBackup: true, saveBackup: true,

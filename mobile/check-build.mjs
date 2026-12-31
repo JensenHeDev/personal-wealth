@@ -74,7 +74,11 @@ try {
   } else {
     const app = join(here, "android/app");
     const target = join(app, "src/main/java/com/personalledger/app");
-    const synced = javaFiles.every(file => present(join(target, file)) &&
+    const strings = ["values", "values-zh"].every(locale => {
+      const generated = join(app, "src/main/res", locale, "ledger.xml");
+      return present(generated) && readFileSync(generated).equals(readFileSync(join(here, "android-src", locale, "ledger.xml")));
+    });
+    const synced = strings && javaFiles.every(file => present(join(target, file)) &&
       readFileSync(join(target, file)).equals(readFileSync(join(here, "android-src", file))));
     const gradle = readFileSync(join(app, "build.gradle"), "utf8");
     const manifest = join(app, "src/main/AndroidManifest.xml");

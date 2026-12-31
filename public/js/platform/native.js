@@ -1,3 +1,4 @@
+import { t } from "../i18n.js";
 // 可选平台入口。页面可直接在普通浏览器中导入，不依赖预加载脚本的执行顺序。
 const commands = ["showReminder", "openBackup", "saveBackup"];
 const tabs = ["overview", "accounts", "expenses", "wool", "stockpile"];

@@ -1,3 +1,4 @@
+import { t } from "./i18n.js";
 import { EXPENSE_CATEGORY_LABELS } from "./format.js";
 import { ledgerCents } from "./ledger.js";
 import { createDraftScope } from "./offline-draft-policy.js";
@@ -5,13 +6,13 @@ import { createEntryCorrection, normalizeEntryText, reviewEntryDraft } from "./e
 
 const categories = Object.keys(EXPENSE_CATEGORY_LABELS);
 const messages = {
-  INVALID_TEXT: "请填写一笔收支", TEXT_TOO_LONG: "请缩短至 512 个字符以内",
-  INVALID_REFERENCE_DATE: "请刷新账本日期", INVALID_DATE: "请检查日期是否存在",
-  UNSUPPORTED_DATE: "请改用明确的年月日", MULTIPLE_DATES: "请只保留一个日期",
-  MISSING_KIND: "请写明收入或支出", AMBIGUOUS_KIND: "请只保留一种收支方向",
-  MISSING_AMOUNT: "请写明金额", INVALID_AMOUNT: "请核对金额，最多两位小数",
-  AMBIGUOUS_AMOUNT: "请写明准确的人民币金额", MULTIPLE_ENTRIES: "请拆成单笔，去掉其他数字",
-  UNSUPPORTED_EXPRESSION: "仅支持已发生的单笔人民币收支",
+  get INVALID_TEXT() { return t("forms.describeOneTransaction"); }, get TEXT_TOO_LONG() { return t("forms.useAtMost512Characters"); },
+  get INVALID_REFERENCE_DATE() { return t("forms.refreshTheLedgerDate"); }, get INVALID_DATE() { return t("forms.enterAValidDate"); },
+  get UNSUPPORTED_DATE() { return t("forms.specifyTheYearMonthAnd"); }, get MULTIPLE_DATES() { return t("forms.provideOnlyOneDate"); },
+  get MISSING_KIND() { return t("forms.specifyIncomeOrExpense"); }, get AMBIGUOUS_KIND() { return t("forms.useOnlyOneTransactionDirection"); },
+  get MISSING_AMOUNT() { return t("forms.includeTheAmount"); }, get INVALID_AMOUNT() { return t("forms.checkTheAmountUseAt"); },
+  get AMBIGUOUS_AMOUNT() { return t("forms.specifyAnExactAmountIn"); }, get MULTIPLE_ENTRIES() { return t("forms.enterOneTransactionAndRemove"); },
+  get UNSUPPORTED_EXPRESSION() { return t("forms.onlyCompletedSingleCnyTransactions"); },
 };
 
 // The optional module is supplied by main. Only the fixed module path is loaded.
@@ -24,7 +25,7 @@ export function parseEntry(parseLedgerText, text, today, userId) {
     const draft = parseLedgerText(text, { referenceDate: today });
     if (Array.isArray(draft?.issues) && draft.issues.length) {
       return rejected([...new Set(draft.issues.map(code =>
-        Object.hasOwn(messages, code) ? messages[code] : "表述有疑问，请改写后重试"))].join("。"));
+        Object.hasOwn(messages, code) ? messages[code] : t("forms.ambiguousEntryRephraseAndTry")))].join(t("common.period")));
     }
     // Check all parser fields before changing any of the user's form values.
     const check = reviewEntryDraft(draft, { userId, today, categories });
@@ -34,11 +35,11 @@ export function parseEntry(parseLedgerText, text, today, userId) {
     return { error: "", fields: { kind: draft.kind, date: draft.date, note: draft.note,
       amount: digits.slice(0, -2) + "." + digits.slice(-2) } };
   } catch {
-    return rejected("无法识别这笔收支，请改写或清空原句后手填");
+    return rejected(t("forms.cannotParseThisEntryRephrase"));
   }
 }
 
-const defaults = () => [["午餐", "dining"], ["地铁", "transport"], ["水费", "housing"], ["药店", "medical"]]
+const defaults = () => [[t("forms.lunch"), "dining"], [t("forms.subway"), "transport"], [t("forms.waterBill"), "housing"], [t("forms.pharmacy"), "medical"]]
   .map(([text, category]) => ({ type: "keyword", text, category, enabled: true }));
 const valid = row => row && ["keyword", "note"].includes(row.type) && categories.includes(row.category)
   && typeof row.enabled === "boolean" && !!row.text && row.text === normalizeEntryText(row.text)
@@ -51,7 +52,7 @@ export function createEntryAssistant({ userId, serviceUrl, active, storage = () 
   const scope = createDraftScope({ serviceUrl, userId });
   const key = "personal-ledger:entry:v1:" + scope;
   function guard() {
-    if (!scope || !active()) throw Error("当前账本已切换，请重新打开记账");
+    if (!scope || !active()) throw Error(t("forms.ledgerChangedReopenTheEntry"));
   }
   guard();
   let rows = defaults(), raw, previous, unavailable = false;
@@ -71,8 +72,8 @@ export function createEntryAssistant({ userId, serviceUrl, active, storage = () 
   }
   function store(next, undo = false) {
     guard();
-    if (unavailable) throw Error("本机规则不可用，请手选分类");
-    if (next.length > 100) throw Error("最多保存 100 条，请先删除不用的规则");
+    if (unavailable) throw Error(t("forms.localRulesUnavailableChooseA"));
+    if (next.length > 100) throw Error(t("forms.upTo100RulesRemove"));
     const value = JSON.stringify(next);
     let changed;
     try {
@@ -80,21 +81,21 @@ export function createEntryAssistant({ userId, serviceUrl, active, storage = () 
       changed = db.getItem(key) !== raw;
       if (!changed) db.setItem(key, value);
     } catch {
-      throw Error("无法保存本机规则，请检查浏览器存储空间");
+      throw Error(t("forms.cannotSaveLocalRulesCheck"));
     }
-    if (changed) throw Error("其他页面已更改规则，请返回手填后重新打开智能记账");
+    if (changed) throw Error(t("forms.rulesChangedInAnotherTab"));
     previous = undo ? undefined : rows;
     raw = value;
     rows = next;
     return snapshot();
   }
   function put(row) {
-    if (!valid(row)) throw Error("请检查分类和文字长度，关键词最多 32 字，纠错备注最多 512 字");
+    if (!valid(row)) throw Error(t("forms.checkCategoryAndLengthUp"));
     return store([row, ...rows.filter(r => r.type !== row.type || r.text !== row.text)]);
   }
   function context(d, db) {
     guard();
-    if (db.user.id !== userId) throw Error("请重新打开当前账本");
+    if (db.user.id !== userId) throw Error(t("forms.reopenTheCurrentLedger"));
     const account = source => ({ userId, enabled: true, source });
     const accounts = [
       ...db.fundAccounts.filter(a => a.ledger_since).map(a => account(String(a.id))),
@@ -120,19 +121,19 @@ export function createEntryAssistant({ userId, serviceUrl, active, storage = () 
     review(d, db) { return reviewEntryDraft(draft(d), context(d, db)); },
     remember(d, db) {
       const row = createEntryCorrection(draft(d), context(d, db));
-      if (!row) throw Error("请核对收支，填写备注并手选分类后再记住");
+      if (!row) throw Error(t("forms.checkTheTransactionAddA"));
       return put({ type: "note", text: row.note, category: row.category, enabled: true });
     },
     add(keyword, category) {
       return put({ type: "keyword", text: normalizeEntryText(keyword), category, enabled: true });
     },
     change(index, action) {
-      if (!Number.isInteger(index) || !rows[index] || !["delete", "toggle"].includes(action)) throw Error("请选择规则");
+      if (!Number.isInteger(index) || !rows[index] || !["delete", "toggle"].includes(action)) throw Error(t("forms.selectARule"));
       return store(action === "delete" ? rows.filter((_, i) => i !== index)
         : rows.map((row, i) => i === index ? { ...row, enabled: !row.enabled } : row));
     },
     undo() {
-      if (!previous) throw Error("没有可撤销的更改");
+      if (!previous) throw Error(t("forms.noChangesToUndo"));
       return store(previous, true);
     },
   };

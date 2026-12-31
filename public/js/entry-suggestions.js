@@ -1,3 +1,4 @@
+import { t } from "./i18n.js";
 import { EXPENSE_CATEGORY_LABELS } from "./format.js";
 
 const rows = value => Array.isArray(value) ? value : [];
@@ -21,7 +22,7 @@ function active(row, userId) {
 function suggest(draft, context, categories) {
   if (draft.kind === "income") {
     return { status: "matched", basis: "income", category: "other", matches: [],
-      reason: "收入不按消费分类细分。" };
+      reason: t("forms.incomeDoesNotUseExpense") };
   }
 
   const note = normalize(draft.note);
@@ -47,13 +48,13 @@ function suggest(draft, context, categories) {
   const basis = corrected ? "correction" : matches.length ? "rule" : null;
   const distinct = new Set(matches.map(match => match.category));
   if (!matches.length) return { status: "unmatched", basis, category: null, matches,
-    reason: "没有匹配的纠错或规则，请选择消费分类。" };
+    reason: t("forms.noMatchingCorrectionOrRule") };
   if (distinct.has(null)) return { status: "unavailable", basis, category: null, matches,
-    reason: "匹配的分类已不可用，请重新选择。" };
+    reason: t("forms.matchedCategoryUnavailableSelectAnother") };
   if (distinct.size > 1) return { status: "conflict", basis, category: null, matches,
-    reason: (corrected ? "多条人工纠错" : "多条关键词规则") + "指向不同分类，请手动选择。" };
+    reason: (corrected ? t("forms.multipleCorrections") : t("forms.multipleKeywords")) + t("forms.suggestDifferentCategoriesChooseOne") };
   return { status: "matched", basis, category: matches[0].category, matches,
-    reason: corrected ? "规范化后的备注与此前的人工纠错一致。" : "备注包含已启用规则的关键词。" };
+    reason: corrected ? t("forms.normalizedNoteMatchesAnEarlier") : t("forms.theNoteContainsAnEnabled") };
 }
 
 // Match EntryForm's source values exactly. An invalid selection must not silently
@@ -73,30 +74,30 @@ export function reviewEntryDraft(draft, options) {
   const result = { requiresManualConfirmation: true, canConfirm: false, blockers,
     suggestion: null, category: null, source: null };
   if (!record(draft)) {
-    block("single_entry", "请一次核对一笔收支。");
+    block("single_entry", t("forms.reviewOneTransactionAtA"));
     return result;
   }
-  if (!validUser(context.userId)) block("user", "请先选择当前用户的账本。");
-  if (!["expense", "income"].includes(draft.kind)) block("kind", "请明确选择收入或支出。");
+  if (!validUser(context.userId)) block("user", t("forms.selectThisUsersLedgerFirst"));
+  if (!["expense", "income"].includes(draft.kind)) block("kind", t("forms.selectIncomeOrExpense"));
   if (context.selection !== undefined &&
       (!record(context.selection) || context.selection.userId !== context.userId)) {
-    block("selection", "请为当前用户重新选择分类和账户。");
+    block("selection", t("forms.reselectACategoryAndAccount"));
   }
   if (blockers.length) return result;
 
   if (draft.multiple || (draft.entryCount !== undefined && draft.entryCount !== 1)) {
-    block("single_entry", "请拆成单笔后分别核对。");
+    block("single_entry", t("forms.splitIntoSeparateTransactionsFirst"));
   }
   if (draft.ambiguous || !Array.isArray(draft.issues) || draft.issues.length) {
-    block("issues", "请先解决解析疑问，再核对这笔收支。");
+    block("issues", t("forms.resolveParsingIssuesBeforeReview"));
   }
   if (!Number.isSafeInteger(draft.amountCents) || draft.amountCents <= 0) {
-    block("amount", "金额必须为大于零的安全整数分。");
+    block("amount", t("forms.amountMustBeAPositive"));
   }
   if (!validDay(context.today) || !validDay(draft.date) || draft.date > context.today) {
-    block("date", "请核对账本日和收支日期，不能登记未来收支。");
+    block("date", t("forms.checkTheLedgerAndTransaction"));
   }
-  if (typeof draft.note !== "string") block("note", "请核对备注格式。");
+  if (typeof draft.note !== "string") block("note", t("forms.checkNoteFormat"));
   const categories = new Set(rows(context.categories).filter(key =>
     typeof key === "string" && Object.hasOwn(EXPENSE_CATEGORY_LABELS, key)));
   const suggestion = suggest(draft, context, categories);
@@ -105,15 +106,15 @@ export function reviewEntryDraft(draft, options) {
   if (Object.hasOwn(selection, "category")) {
     const { category } = selection;
     if (draft.kind === "income" ? category === "other" : categories.has(category)) result.category = category;
-    else block("category", "请选择当前收支类型可用的分类。");
+    else block("category", t("forms.chooseAnAvailableCategoryFor"));
   } else if (suggestion.category) result.category = suggestion.category;
   else block("category", suggestion.reason);
 
   const source = Object.hasOwn(selection, "source") ? selection.source : "";
   if (source !== "" && !validSource(source, draft.kind, context)) {
-    block("account", "请选择当前用户已开启流水的可用账户，或选择仅统计。");
+    block("account", t("forms.selectAnAccountWithPosting"));
   } else if (source !== "" && draft.date !== context.today) {
-    block("account_date", "往日补记请手动选择仅统计。");
+    block("account_date", t("forms.manuallySelectStatisticsOnlyFor"));
   } else result.source = source;
   result.canConfirm = blockers.length === 0;
   return result;

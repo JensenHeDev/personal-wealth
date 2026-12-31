@@ -1,3 +1,5 @@
+import { problem } from "./messages.mjs";
+import { translator } from "../public/js/i18n.js";
 import { archiveHealth, readPage } from "./pages.mjs";
 import { summaryFields } from "./archive.mjs";
 import { portfolio } from "./portfolio.mjs";
@@ -72,13 +74,14 @@ export function investmentDay(account) {
 
 // A failed seed must leave the username available for a retry. Resolve the
 // generated id inside the same batch on SQLite, libSQL and PostgreSQL.
-export async function createUserWithAccounts(db, username, passwordHash) {
+export async function createUserWithAccounts(db, username, passwordHash, language = "zh-CN") {
+  const t = translator(language);
   const now = getNowTimestampString();
   const owner = "(SELECT id FROM users WHERE username=?)";
-  const credits = [["huabei", "花呗", "蚂蚁花呗", 10], ["baitiao", "京东白条", "京东白条", 20]];
+  const credits = [["huabei", t("seed.huabei"), t("seed.ant"), 10], ["baitiao", t("seed.jd"), t("seed.jd"), 20]];
   const funds = [
-    ["stock", "股票账户", 10], ["fund", "支付宝基金", 20],
-    ["debit_card", "储蓄卡", 30], ["wechat_pay", "微信零钱", 40],
+    ["stock", t("seed.stock"), 10], ["fund", t("seed.alipay"), 20],
+    ["debit_card", t("seed.debit"), 30], ["wechat_pay", t("seed.wechat"), 40],
   ];
   await db.batch([
     { sql: "INSERT INTO users (username, password_hash, created_at) VALUES (?, ?, ?)",
@@ -123,7 +126,7 @@ function dashboardReader(db) {
     try {
       const rows = batch.length === 1 ? [await db.all(batch[0].sql, batch[0].params)] :
         await db.readBatch(batch);
-      if (rows.length !== batch.length) throw Error("账本查询结果不完整");
+      if (rows.length !== batch.length) throw problem("request.incomplete");
       batch.forEach(({resolve}, i) => resolve(rows[i]));
     } catch (error) {
       for (const item of batch) item.reject(error);

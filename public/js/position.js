@@ -1,14 +1,15 @@
+import { t } from "./i18n.js";
 // 份额以百万分之一为单位。沿用旧库 quote_nav_micros 的实际比例，单价一万分之一元。
 export function safeInteger(value) {
   const result = Number(value);
-  if (!Number.isSafeInteger(result)) throw new Error("份额或金额超出安全范围");
+  if (!Number.isSafeInteger(result)) throw new Error(t("forms.quantityOrAmountExceedsThe"));
   return result;
 }
 
 export function fixed(value, digits = 6) {
   const input = String(value ?? "").trim();
   if (!/^\d+(?:\.\d+)?$/.test(input) || input.length > 24 || (input.split(".")[1]?.length ?? 0) > digits) {
-    throw new Error((digits === 6 ? "份额" : "单价") + "请填写非负数字，最多 " + digits + " 位小数");
+    throw new Error((digits === 6 ? t("forms.units") : t("investments.unitPrice")) + `${t("forms.mustBeNonnegativeUpTo")} ` + digits + ` ${t("forms.decimalPlaces")}`);
   }
   const [whole, fraction = ""] = input.split(".");
   return safeInteger(BigInt(whole + fraction.padEnd(digits, "0")));
@@ -30,7 +31,7 @@ export const marketCents = (units, price) => rounded(BigInt(units) * BigInt(pric
 export function quantize(value, digits) {
   const input = String(value);
   const match = /^(\d+)(?:\.(\d+))?(?:e([+-]?\d+))?$/i.exec(input);
-  if (!match || !Number.isFinite(+value) || Math.abs(Number(match[3] ?? 0)) > 325) throw new Error("报价或份额无效");
+  if (!match || !Number.isFinite(+value) || Math.abs(Number(match[3] ?? 0)) > 325) throw new Error(t("forms.invalidQuoteOrQuantity"));
   const frac = match[2] || "";
   const scale = digits + Number(match[3] || 0) - frac.length;
   const n = BigInt(match[1] + frac);
@@ -39,7 +40,7 @@ export function quantize(value, digits) {
 
 export function valuation(units, quote) {
   const navMicros = quantize(quote.price, 4);
-  if (!navMicros) throw new Error("行情单价低于可用精度");
+  if (!navMicros) throw new Error(t("forms.quotedPriceIsBelowThe"));
   const balanceCents = marketCents(units, navMicros);
   const change = quote.prevClose > 0 && quote.hasComparison !== false ? balanceCents - marketCents(units, quantize(quote.prevClose, 4)) : null;
   return { balanceCents, navMicros, changePct: Number(quote.changePct || 0),

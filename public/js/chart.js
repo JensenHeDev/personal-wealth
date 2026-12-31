@@ -1,3 +1,4 @@
+import { t } from "./i18n.js";
 import { deltaArrow, escapeHtml, formatMoney, pnlClass } from "./format.js";
 
 // 外层 SVG 使用 CSS 像素，只有曲线路径随容器缩放。日期和数据点共用横坐标。
@@ -23,9 +24,9 @@ function renderTrend(container, { title, calloutId, svgClass, dates, endLabel, i
   const last = dates.length - 1;
   const controls = last > 0 ? `
     <div class="chart-controls">
-      <button type="button" class="chart-step" data-step="-1" aria-label="${title}，上一条">←</button>
+      <button type="button" class="chart-step" data-step="-1" aria-label="${title}${t("chart.previousEntry")}">←</button>
       <span class="num chart-position"></span>
-      <button type="button" class="chart-step" data-step="1" aria-label="${title}，下一条">→</button>
+      <button type="button" class="chart-step" data-step="1" aria-label="${title}${t("chart.nextEntry")}">→</button>
     </div>` : "";
   container.innerHTML = `
     <div class="trend-chart">
@@ -33,14 +34,14 @@ function renderTrend(container, { title, calloutId, svgClass, dates, endLabel, i
         <div id="${calloutId}" class="chart-callout num" aria-atomic="true"></div>
         ${controls}
       </div>
-      <div class="chart-plot" ${last > 0 ? `role="slider" tabindex="0" aria-label="${title}，选择日期"
+      <div class="chart-plot" ${last > 0 ? `role="slider" tabindex="0" aria-label="${title}${t("chart.selectDate")}"
         aria-valuemin="1" aria-valuemax="${dates.length}" aria-describedby="${calloutId}-hint"` : ""}>
         <svg class="${svgClass}" width="100%" height="198" aria-hidden="true">
           ${plot}
           ${dateTicks(dates, xAt, endLabel)}
         </svg>
       </div>
-      ${last > 0 ? `<div id="${calloutId}-hint" class="chart-hint">点选图表或用方向键切换日期，Home / End 跳到首尾</div>` : ""}
+      ${last > 0 ? `<div id="${calloutId}-hint" class="chart-hint">${t("chart.selectAPointOrUse")}</div>` : ""}
     </div>`;
 
   const chart = container.querySelector(".chart-plot");
@@ -60,7 +61,7 @@ function renderTrend(container, { title, calloutId, svgClass, dates, endLabel, i
     position.textContent = `${i + 1} / ${dates.length}`;
     chart.setAttribute("aria-valuenow", i + 1);
     const summary = callout.textContent.trim().replace(/\s+/g, " ");
-    chart.setAttribute("aria-valuetext", summary.replaceAll(formatMoney(0, { masked: true }), "金额已隐藏"));
+    chart.setAttribute("aria-valuetext", summary.replaceAll(formatMoney(0, { masked: true }), t("chart.amountHidden")));
     buttons[0].setAttribute("aria-disabled", i === 0);
     buttons[1].setAttribute("aria-disabled", i === last);
   }
@@ -111,8 +112,8 @@ export function chartOutflow(cents, masked) {
 
 function snapshotDetails(s, masked) {
   const change = s.net_worth_change_cents == null
-    ? "首条基准快照"
-    : `较${s.prev_snapshot_date ? " " + escapeHtml(s.prev_snapshot_date.slice(5)) : "上次"} ${chartChange(s.net_worth_change_cents, masked)}`;
+    ? t("chart.firstSnapshot")
+    : `${t("overview.vs")}${s.prev_snapshot_date ? " " + escapeHtml(s.prev_snapshot_date.slice(5)) : t("chart.previousSnapshot")} ${chartChange(s.net_worth_change_cents, masked)}`;
   return `
     <div class="chart-summary">
       <span>${escapeHtml(s.snapshot_date)}</span>
@@ -120,10 +121,10 @@ function snapshotDetails(s, masked) {
       <span>${change}</span>
     </div>
     <div class="chart-breakdown">
-      <span>投资盈亏 ${chartChange(s.daily_investment_pnl_cents, masked)}</span>
-      <span>当日消费 ${chartOutflow(s.daily_expense_cents || 0, masked)}</span>
-      <span>羊毛结余 ${chartChange(s.wool_daily_balance_cents, masked)}</span>
-      <span>囤货口径 ${s.stockpile_mode_used === "market" ? "当前估值" : "成本价"}</span>
+      <span>${t("chart.investmentReturn")} ${chartChange(s.daily_investment_pnl_cents, masked)}</span>
+      <span>${t("chart.dailySpending")} ${chartOutflow(s.daily_expense_cents || 0, masked)}</span>
+      <span>${t("chart.netRewards")} ${chartChange(s.wool_daily_balance_cents, masked)}</span>
+      <span>${t("chart.inventoryBasis")} ${s.stockpile_mode_used === "market" ? t("overview.currentValue") : t("overview.cost")}</span>
     </div>`;
 }
 
@@ -132,8 +133,8 @@ export function renderNetWorthChart(container, snapshots, masked) {
   if (!snapshots?.length) {
     container.innerHTML = `
       <div class="empty-box">
-        <div style="font-weight:500;color:var(--ink);margin-bottom:4px;">尚未生成每日资产快照</div>
-        <div>录入账户余额后，选择「记录今日快照」即可查看净资产走势。</div>
+        <div style="font-weight:500;color:var(--ink);margin-bottom:4px;">${t("chart.noDailySnapshotsYet")}</div>
+        <div>${t("chart.enterYourBalancesAndSave")}</div>
       </div>`;
     return;
   }
@@ -171,7 +172,7 @@ export function renderNetWorthChart(container, snapshots, masked) {
         <rect x="${edge(i)}%" width="${edge(i + 1) - edge(i)}%" height="100%" fill="transparent"/>
       </g>`).join("")}`;
   renderTrend(container, {
-    title: "每日净资产", calloutId: "chart-callout", svgClass: "nw-svg", initial: last,
+    title: t("chart.dailyNetWorth"), calloutId: "chart-callout", svgClass: "nw-svg", initial: last,
     dates: snapshots.map((s) => s.snapshot_date), xAt, plot,
     describe: (i) => snapshotDetails(snapshots[i], masked),
   });
@@ -196,9 +197,9 @@ export function renderDonutChart(
   {
     segments = [],
     totalCents = 0,
-    centerLabel = "合计",
+    centerLabel = t("chart.total"),
     masked = false,
-    emptyText = "暂无数据",
+    emptyText = t("chart.noData"),
     selectedKey = "",
     onSelect = null,
   }
@@ -261,7 +262,7 @@ export function renderDonutChart(
           <div class="donut-center-value"></div>
         </div>
       </div>
-      <div class="donut-legend" role="group" aria-label="${escapeHtml(centerLabel)}${onSelect ? "，按分类筛选" : "，选择分项"}">
+      <div class="donut-legend" role="group" aria-label="${escapeHtml(centerLabel)}${onSelect ? t("chart.filterByCategory") : t("chart.selectASegment")}">
         ${arcs.map((a, i) => `
           <button type="button" class="donut-legend-item" data-idx="${i}" aria-pressed="${i === selected}">
             <span class="donut-name">
@@ -344,7 +345,7 @@ export function renderExpenseBarChart(container, { records = [], today, masked =
   const days = expenseChartDays(records, today);
   const total14 = days.reduce((acc, d) => acc + d.totalCents, 0);
   if (total14 <= 0) {
-    container.innerHTML = `<div class="empty-box" style="padding:28px 14px;">近 14 天暂无消费记录，记一笔后将自动绘制每日支出柱状图。</div>`;
+    container.innerHTML = `<div class="empty-box" style="padding:28px 14px;">${t("chart.noSpendingInThePast")}</div>`;
     return;
   }
 
@@ -368,19 +369,19 @@ export function renderExpenseBarChart(container, { records = [], today, masked =
     <line x2="100%" y1="${avgY}" y2="${avgY}" stroke="var(--ink)" stroke-dasharray="4 3" pointer-events="none"/>`;
 
   renderTrend(container, {
-    title: "近 14 天每日消费", calloutId: "exp-bar-callout", svgClass: "bar-chart-svg", endLabel: "今日",
+    title: t("chart.dailySpendingOver14Days"), calloutId: "exp-bar-callout", svgClass: "bar-chart-svg", endLabel: t("chart.today"),
     dates: days.map((d) => d.date), initial: days.findLastIndex((d) => d.totalCents > 0), xAt, plot,
     describe(i) {
       const d = days[i];
       return `
         <div class="chart-summary">
-          <span>${escapeHtml(d.date)}${d.date === today ? "（今日）" : ""}</span>
+          <span>${escapeHtml(d.date)}${d.date === today ? t("chart.todayLabel") : ""}</span>
           ${chartOutflow(d.totalCents, masked)}
-          <span>${d.count} 笔</span>
+          <span>${d.count} ${t("chart.entries")}</span>
         </div>
         <div class="chart-breakdown">
-          <span>14 日合计 <strong>${formatMoney(total14, { masked })}</strong></span>
-          <span>日均（虚线） ${formatMoney(avgCents, { masked })}</span>
+          <span>${t("chart.fortnight")} <strong>${formatMoney(total14, { masked })}</strong></span>
+          <span>${t("chart.dailyAverageDashed")} ${formatMoney(avgCents, { masked })}</span>
         </div>`;
     },
   });

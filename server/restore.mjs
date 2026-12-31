@@ -1,3 +1,4 @@
+import { problem } from "./messages.mjs";
 import { createHash, randomUUID } from "node:crypto";
 import { makeBackup, packBackup, unpackBackup, validateBackup, MAX_RESTORE_BYTES } from "./backup.mjs";
 import { cleanRestoreUploads, restoredTables } from "./restore-schema.mjs";
@@ -10,8 +11,8 @@ export const PART_BYTES = 256 * 1024;
 export const MAX_PART_BODY = Math.ceil(PART_BYTES / 3) * 4 + 1024;
 const lifetime = 60 * 60 * 1000;
 const sha = bytes => createHash("sha256").update(bytes).digest("hex");
-function conflict(message = "账本已变化，请重新预览后再确认") {
-  return Object.assign(new Error(message), { status: 409 });
+function conflict(key = "restore.changed") {
+  return Object.assign(problem(key), { status: 409 });
 }
 
 async function revision(db, id) {
@@ -20,10 +21,10 @@ async function revision(db, id) {
 
 // Check both ends of the multi-query read. A writer can still run after this
 // check, so the write transaction compares and locks the same revision again.
-export async function readExportSnapshot(db, user, conflictMessage) {
+export async function readExportSnapshot(db, user, conflictKey) {
   const version = await revision(db, user.id);
   const payload = await getDashboardPayload(user, undefined, "backup", undefined, db);
-  if (await revision(db, user.id) !== version) throw conflict(conflictMessage);
+  if (await revision(db, user.id) !== version) throw conflict(conflictKey);
   return { payload, version };
 }
 
@@ -47,8 +48,8 @@ function differences(previous, next) {
 }
 
 async function start(db, id, { bytes, digest = "", resume }) {
-  if (!Number.isSafeInteger(bytes) || bytes < 1 || bytes > MAX_FILE_BYTES) throw Error("请选择 1 字节至 48 MiB 的 JSON 备份");
-  if (typeof digest !== "string" || (digest && !/^[a-f0-9]{64}$/.test(digest))) throw Error("文件摘要无效");
+  if (!Number.isSafeInteger(bytes) || bytes < 1 || bytes > MAX_FILE_BYTES) throw problem("restore.size");
+  if (typeof digest !== "string" || (digest && !/^[a-f0-9]{64}$/.test(digest))) throw problem("restore.digest");
   await cleanRestoreUploads(db);
   // Without Web Crypto, only the open dialog holding the original File can
   // resume. Never combine different files just because their sizes match.
@@ -71,14 +72,14 @@ async function start(db, id, { bytes, digest = "", resume }) {
 async function putPart(db, id, session, { index, encoded }) {
   const size = Number(session.byte_count);
   if (!Number.isSafeInteger(index) || index < 0 || index >= Math.ceil(size / PART_BYTES) ||
-      typeof encoded !== "string") throw Error("分块编号或内容无效");
+      typeof encoded !== "string") throw problem("restore.part");
   const bytes = Buffer.from(encoded, "base64");
   if (bytes.length !== Math.min(PART_BYTES,size-index*PART_BYTES) || bytes.toString("base64") !== encoded)
-    throw Error("分块长度或编码不符");
+    throw problem("restore.encoding");
   const result = await db.run(`INSERT INTO restore_parts(user_id,upload_id,part_no,encoded)
     VALUES (?,?,?,?) ON CONFLICT(user_id,upload_id,part_no) DO UPDATE SET encoded=excluded.encoded
     WHERE restore_parts.encoded=excluded.encoded`, [id,session.upload_id,index,encoded]);
-  if (!result.changes) throw conflict("分块内容与已上传版本不同，请重新选择文件");
+  if (!result.changes) throw conflict("restore.different");
   return { ok: true, index };
 }
 
@@ -95,14 +96,14 @@ async function assemble(db, id, session) {
       const pos = (first+n)*PART_BYTES;
       if (Number(parts[n]?.part_no) !== first+n ||
           bytes.write(parts[n].encoded,pos,"base64") !== Math.min(PART_BYTES,size-pos))
-        throw conflict("上传尚未完成，请继续上传缺少的分块");
+        throw conflict("restore.missing");
     }
   }
-  if (session.digest && sha(bytes) !== session.digest) throw Error("上传完整性校验失败，请重新选择文件");
+  if (session.digest && sha(bytes) !== session.digest) throw problem("restore.integrity");
   try {
     return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
   } catch {
-    throw Error("无法读取备份，请选择 UTF-8 JSON 文件");
+    throw problem("restore.read");
   }
 }
 
@@ -162,7 +163,7 @@ async function commit(db, user, current, next, restored, session) {
       if (prior) return prior;
     }
     if (/ledger_versions|backup_gzip|deadlock|serializ/i.test(error.message)) throw conflict();
-    throw Error("恢复未能提交，请核对账本后重试");
+    throw problem("restore.commit");
   }
   return result;
 }
@@ -173,16 +174,16 @@ export async function importBackup(db, user, action, input, direct = false) {
   if (direct) {
     raw = typeof input?.gzip === "string" ? unpackBackup(input.gzip) : input;
   } else {
-    if (!input || typeof input !== "object") throw Error("上传参数无效");
+    if (!input || typeof input !== "object") throw problem("restore.parameters");
     if (action === "start") return start(db,id,input);
     if (!["chunk","preview","commit","cancel"].includes(action) ||
-        typeof input.upload !== "string" || input.upload.length !== 36) throw Error("上传任务无效");
+        typeof input.upload !== "string" || input.upload.length !== 36) throw problem("restore.upload");
     if (action === "cancel") {
       await db.run("DELETE FROM restore_uploads WHERE user_id=? AND upload_id=?", [id,input.upload]);
       return { ok: true };
     }
     if (action === "commit") {
-      if (typeof input.proof !== "string" || input.proof.length !== 36) throw conflict("请先预览备份");
+      if (typeof input.proof !== "string" || input.proof.length !== 36) throw conflict("restore.preview");
       const prior = await receipt(db,id,input);
       if (prior) return prior;
     }
@@ -190,19 +191,19 @@ export async function importBackup(db, user, action, input, direct = false) {
       [id,input.upload,Date.now()]);
     if (!session) {
       await cleanRestoreUploads(db);
-      throw conflict("暂存已过期或已替换，请重新选择文件");
+      throw conflict("restore.expired");
     }
     if (action === "chunk") return putPart(db,id,session,input);
-    if (action === "commit" && session.proof !== input.proof) throw conflict("预览已失效，请重新预览");
+    if (action === "commit" && session.proof !== input.proof) throw conflict("restore.stale");
     raw = await assemble(db,id,session);
   }
-  if (Buffer.byteLength(JSON.stringify(raw) ?? "") > MAX_RESTORE_BYTES) throw Error("备份去除排版后超过 32 MiB");
+  if (Buffer.byteLength(JSON.stringify(raw) ?? "") > MAX_RESTORE_BYTES) throw problem("restore.compact");
   let next;
   try {
     next = validateBackup(raw);
   } catch (error) {
     if (error instanceof SyntaxError || error instanceof TypeError || error instanceof RangeError) {
-      throw Error("备份中的记录格式无效，请检查原始文件");
+      throw problem("restore.records");
     }
     throw error;
   }
@@ -212,11 +213,11 @@ export async function importBackup(db, user, action, input, direct = false) {
   try {
     validateBackup(current.backup);
   } catch {
-    throw Error("当前账本未通过副本校验，已停止覆盖");
+    throw problem("restore.rollback");
   }
   const diff = differences(current.backup,next);
   if (action === "preview" || action === "inspect") {
-    if (Buffer.byteLength(JSON.stringify(current.backup)) > MAX_RESTORE_BYTES) throw Error("当前账本超出可回退大小，已停止覆盖");
+    if (Buffer.byteLength(JSON.stringify(current.backup)) > MAX_RESTORE_BYTES) throw problem("backup.rollback");
     const proof = session ? randomUUID() : undefined;
     if (session) {
       const saved = await db.run(`UPDATE restore_uploads SET proof=?,preview_revision=?

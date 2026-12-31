@@ -43,7 +43,7 @@ export function attachConnection(win, fileUrl, handlers) {
   }
 }
 
-function reminders(win, dialog, Notification, send) {
+function reminders(win, dialog, Notification, send, text) {
   let permission;
   let dismiss;
   let lastShown = 0;
@@ -56,9 +56,10 @@ function reminders(win, dialog, Notification, send) {
     if (!Notification.isSupported()) return { ok: false, code: "UNSUPPORTED" };
     if (permission === undefined) {
       const { response } = await dialog.showMessageBox(win, {
-        type: "question", title: "个人账本", message: "允许当前本地页面显示记账提醒？",
-        detail: "提醒不含金额和账户信息。刷新或切换连接后需重新允许。",
-        buttons: ["允许", "不允许"], defaultId: 1, cancelId: 1,
+        type: "question", title: text("个人账本", "Personal Ledger"), message: text("允许当前本地页面显示记账提醒？", "Allow this local ledger to show reminders?"),
+        detail: text("提醒不含金额和账户信息。刷新或切换连接后需重新允许。",
+          "Reminders omit balances and account details. You’ll be asked again after reloading or switching connections."),
+        buttons: [text("允许", "Allow"), text("不允许", "Don’t allow")], defaultId: 1, cancelId: 1,
       });
       if (!current()) return denied;
       permission = response === 0;
@@ -66,7 +67,7 @@ function reminders(win, dialog, Notification, send) {
     if (!permission) return denied;
     if (Date.now() - lastShown < 30000) return { ok: false, code: "BUSY" };
     dismiss?.();
-    const notice = new Notification({ title: "个人账本", body: "记得打开账本，完成今日记录。", silent: true });
+    const notice = new Notification({ title: text("个人账本", "Personal Ledger"), body: text("记得打开账本，完成今日记录。", "Open your ledger to finish today’s entries."), silent: true });
     return new Promise((resolve) => {
       const timer = setTimeout(() => close(), 5000);
       function finish(result) {
@@ -97,7 +98,7 @@ function reminders(win, dialog, Notification, send) {
   return { show, reset };
 }
 
-export function attachLedger(win, { url, local, dialog, Notification }) {
+export function attachLedger(win, { url, local, dialog, Notification, language }) {
   const contents = win.webContents;
   const origin = new URL(url).origin;
   if (local && (origin !== url || !/^http:\/\/127\.0\.0\.1:\d+$/.test(origin))) {
@@ -121,7 +122,15 @@ export function attachLedger(win, { url, local, dialog, Notification }) {
   }
   if (!local) return menu;
 
-  const reminder = reminders(win, dialog, Notification, send);
+  // A preference is the only value exchanged here. Remote pages, frames and
+  // navigations away from the fixed local home have no access to this handler.
+  if (language) contents.ipc.handle("ledger:language", (event, value) => {
+    if (!trustedFrame(contents, event, home)) return;
+    if (value === undefined) return language.read();
+    if (["system", "en", "zh-CN"].includes(value)) language.write(value);
+  });
+  const text = language?.text ?? (zh => zh);
+  const reminder = reminders(win, dialog, Notification, send, text);
   let generation = 0;
   let busy = false;
   function revoke() {
@@ -143,7 +152,7 @@ export function attachLedger(win, { url, local, dialog, Notification }) {
     try {
       const result = action === "showReminder"
         ? await reminder.show(current)
-        : await chooseBackup(win, dialog, action, payload, current);
+        : await chooseBackup(win, dialog, action, payload, current, text);
       return current() ? result : denied;
     } catch (error) {
       if (["EACCES", "EPERM"].includes(error?.code)) return denied;

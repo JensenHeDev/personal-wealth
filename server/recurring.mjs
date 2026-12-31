@@ -1,3 +1,4 @@
+import { problem } from "./messages.mjs";
 import { randomUUID } from "node:crypto";
 import { getDb } from "./db.mjs";
 import { getLocalDateString, validDate } from "./money.mjs";
@@ -32,11 +33,11 @@ export function validateRule(rule) {
   if (!validMonth(rule.first_month) || rule.first_month < "1900-01" || rule.first_month > "9998-12" ||
       !day(rule.due_day) || (rule.kind === "credit" ? !day(rule.statement_day) : rule.statement_day !== null) ||
       !Number.isInteger(rule.remind_days) || rule.remind_days < 0 || rule.remind_days > 29) {
-    throw new Error("请核对起始月份、每月日期（1 至 31）和提前提醒天数（0 至 29）");
+    throw problem("schedule.fields");
   }
   const dates = cycleDates(rule, rule.first_month);
   if (rule.end_date !== null && (!validDate(rule.end_date) || rule.end_date < dates.due_date)) {
-    throw new Error("结束日期不能早于首期到期日");
+    throw problem("schedule.end");
   }
   validatePlan({ ...rule, ...dates, plan_id: rule.rule_id, paid_cents: 0, covered_by: null });
 }
@@ -132,7 +133,7 @@ async function skipOnce(db, userId, rule, body, cycles) {
   if (!validKey(body.plan_id) || !c) throw conflict();
   if (c.skipped_plan_id === body.plan_id) return { ok: true, deduplicated: true };
   if (c.plan_id !== body.plan_id || c.revision !== body.plan_revision || rule.revision !== body.revision) throw conflict();
-  if (Number(c.locked)) throw new Error("本期已有关联或收付记录，不能跳过");
+  if (Number(c.locked)) throw problem("schedule.skip");
   await runPlanBatch(db, [
     touch(userId, rule),
     { sql: `UPDATE bill_plans SET ${nextRevision} WHERE user_id=? AND plan_id=?`, params: [c.revision, userId, c.plan_id] },
@@ -147,7 +148,7 @@ export async function saveRecurring(userId, body, method) {
   const db = await getDb();
   const today = getLocalDateString();
   const id = body.rule_id;
-  if (!validKey(id)) throw new Error("无效的周期编号");
+  if (!validKey(id)) throw problem("schedule.id");
   const current = await readRule(db, userId, id);
   if (!current && method !== "POST") throw conflict();
   const stop = method === "DELETE";
@@ -166,10 +167,10 @@ export async function saveRecurring(userId, body, method) {
       current.first_month !== rule.first_month || current.kind !== rule.kind || current.credit_id !== rule.credit_id)) throw conflict();
   if (rule.credit_id && !stop) {
     if (!await db.get("SELECT id FROM credit_accounts WHERE user_id=? AND id=?", [userId, rule.credit_id])) {
-      throw new Error("信用账户不存在");
+      throw problem("plan.credit");
     }
     if (await db.get("SELECT rule_id FROM recurring_rules WHERE user_id=? AND credit_id=? AND stopped_on IS NULL AND rule_id<>?",
-        [userId, rule.credit_id, id])) throw new Error("此账户已有周期，请在原周期中修改或先停止原周期");
+        [userId, rule.credit_id, id])) throw problem("schedule.exists");
   }
   const values = ruleFields.map(k => rule[k]);
   const head = current ? {

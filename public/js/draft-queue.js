@@ -1,3 +1,4 @@
+import { t } from "./i18n.js";
 import { createDraftScope, decideDraftReplay, mergeDraftResult } from "./offline-draft-policy.js";
 import { amountError, ledgerCents } from "./ledger.js";
 import { EXPENSE_CATEGORY_LABELS } from "./format.js";
@@ -18,7 +19,7 @@ export function entryDraft(context, dashboard, body, attempted = false) {
       !Number.isSafeInteger(dashboard.ledgerVersion) ||
       (payment ? !plan || body.transaction_id || !["account","counted"].includes(body.mode)
         : !["expense","income","transfer","repayment"].includes(body.kind) || !["account","stats"].includes(body.mode))) {
-    throw Error("无法核对草稿来源，请刷新账本");
+    throw Error(t("forms.cannotVerifyDraftSourceRefresh"));
   }
   const entry = Object.fromEntries((payment ? paymentFields : cashFields)
     .filter(key => body[key] !== undefined).map(key => [key,body[key]]));
@@ -38,17 +39,17 @@ export function entryDraft(context, dashboard, body, attempted = false) {
     ...(attempted ? {sentEditVersion:1} : {}), created: Date.now(),
   };
   const decision = decideDraftReplay(row, { ...context, online:true, today:dashboard.today, revisions });
-  if (decision.action !== "send") throw Error("请核对金额、日期和账户后再存草稿");
+  if (decision.action !== "send") throw Error(t("forms.checkAmountDateAndAccount"));
   return row;
 }
 
 export function editUnsentDraft(current, expected, amount, note, category) {
-  if (!sameDraft(current,expected) || current.attempt) throw Error("草稿已变更或正在核对，请重新打开");
+  if (!sameDraft(current,expected) || current.attempt) throw Error(t("forms.draftChangedOrUnderReview"));
   const cents = ledgerCents(amount);
   if (cents === null) throw Error(amountError());
   const entry = { ...current.entry, amount_yuan:amount.trim() };
   if (entry.kind === "expense" && category !== undefined) {
-    if (typeof category !== "string" || !Object.hasOwn(EXPENSE_CATEGORY_LABELS, category)) throw Error("请重新选择消费分类");
+    if (typeof category !== "string" || !Object.hasOwn(EXPENSE_CATEGORY_LABELS, category)) throw Error(t("forms.selectAnExpenseCategoryAgain"));
     entry.category = category;
   }
   if (!entry.payment_id) entry.note = note.trim();
@@ -59,14 +60,14 @@ export function editUnsentDraft(current, expected, amount, note, category) {
 // seen the current accounts, date and bill and explicitly accepted the change.
 export function reviewDraft(row, context, db) {
   if (!context.authenticated || row.scope !== createDraftScope(context) || context.userId !== db.user.id)
-    throw Error("账本已切换");
+    throw Error(t("nav.changed"));
   const entry = { ...row.entry };
   const accounts = [];
   const plans = db.billPlans || db.openCreditBills;
   const plan = entry.payment_id && plans.find(p => p.plan_id === entry.plan_id);
   if (entry.payment_id) {
     if (!plan || plan.covered_by || (entry.mode === "account" && (plan.credit_id || null) !== (entry.credit_id || null)))
-      throw Error("原账单已变化，请在账单页核对");
+      throw Error(t("forms.billChangedReviewItUnder"));
     entry.revision = plan.revision;
   }
   for (const field of ["fund","to_fund","credit"]) {
@@ -74,15 +75,15 @@ export function reviewDraft(row, context, db) {
     if (!id) continue;
     const credit = field === "credit";
     const account = (credit ? db.creditAccounts : db.fundAccounts).find(a => a.id === Number(id));
-    if (!account) throw Error("原账户不可用，请重新选择账户");
+    if (!account) throw Error(t("forms.originalAccountUnavailableSelectAn"));
     accounts.push({ field, account });
     entry[field + "_revision"] = account.revision;
   }
   if ((row.mode !== "stats" && row.posted_on !== db.today) || row.posted_on > db.today)
-    throw Error("账本日期已变化，请核对原记录。往日补记只可选择仅统计");
+    throw Error(t("forms.ledgerDateChangedCheckThe"));
   const candidate = entryDraft(context, db, entry);
   if (candidate.requestId !== row.requestId || candidate.amount_cents !== row.amount_cents ||
-      candidate.posted_on !== row.posted_on || candidate.mode !== row.mode) throw Error("草稿内容不一致，请检查原记录");
+      candidate.posted_on !== row.posted_on || candidate.mode !== row.mode) throw Error(t("forms.inconsistentDraftCheckTheOriginal"));
   const live = { ...context, today:db.today, revisions:candidate.revisions };
   const changed = row.version !== candidate.version || row.state === "conflict" ||
     decideDraftReplay({ ...row, state:"pending" }, live).action !== "send";
@@ -103,8 +104,8 @@ function openStore() {
       db.onversionchange = () => { db.close(); database = null; };
       resolve(db);
     };
-    request.onerror = request.onblocked = () => reject(Error("草稿存储不可用"));
-  }).catch(() => { database = null; throw Error("无法打开本机草稿，请检查浏览器存储权限"); });
+    request.onerror = request.onblocked = () => reject(Error(t("forms.draftStorageUnavailable")));
+  }).catch(() => { database = null; throw Error(t("forms.cannotOpenLocalDraftsCheck")); });
   return database;
 }
 
@@ -122,7 +123,7 @@ async function transact(read, update) {
       catch (error) { failure = error instanceof DOMException ? null : error; tx.abort(); }
     };
     tx.oncomplete = () => resolve(value);
-    tx.onabort = () => reject(failure || Error("草稿未保存，请检查本机存储空间"));
+    tx.onabort = () => reject(failure || Error(t("forms.draftNotSavedCheckAvailable")));
   });
 }
 
@@ -168,14 +169,14 @@ export async function replayDraft(original, candidate, live, { session, update =
   };
   let ticket;
   const sending = await update(original, current => {
-    if (!active() || !sameDraft(current,original) || !session().online) throw Error("草稿或连接已变化，请重新核对");
-    if (current.state === "sending" && current.until > Date.now()) throw Error("正在其他页面核对，请稍后再试");
+    if (!active() || !sameDraft(current,original) || !session().online) throw Error(t("forms.draftOrConnectionChangedReview"));
+    if (current.state === "sending" && current.until > Date.now()) throw Error(t("forms.beingCheckedOnAnotherPage"));
     if (probe) {
       ticket = { scope:current.scope, requestId:current.requestId, editVersion:current.editVersion, attempt:current.attempt + 1 };
       return { ...current, state:"sending", attempt:ticket.attempt, sentEditVersion:current.editVersion, until:Date.now()+20000 };
     }
     const decision = decideDraftReplay(candidate,live);
-    if (decision.action !== "send") throw Error("请重新核对日期、账户和版本");
+    if (decision.action !== "send") throw Error(t("forms.checkTheDateAccountAnd"));
     ticket = decision.ticket;
     return { ...candidate, ...decision.patch, until:Date.now()+20000 };
   });

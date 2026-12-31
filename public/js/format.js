@@ -1,3 +1,4 @@
+import { t } from "./i18n.js";
 export function escapeHtml(value) {
   if (value === null || value === undefined) return "";
   return String(value)
@@ -73,43 +74,43 @@ export function assetShares(fundsCents, stockpileCents) {
 }
 
 export const FUND_CATEGORY_LABELS = {
-  stock: "股票账户",
-  fund: "基金账户",
-  debit_card: "储蓄卡",
-  wechat_pay: "微信零钱",
-  other: "其他资金",
+  get stock() { return t("fund.stock"); },
+  get fund() { return t("fund.fund"); },
+  get debit_card() { return t("fund.debit_card"); },
+  get wechat_pay() { return t("fund.wechat_pay"); },
+  get other() { return t("fund.other"); },
 };
 
 export const CREDIT_CATEGORY_LABELS = {
-  credit_card: "信用卡",
-  huabei: "花呗",
-  baitiao: "白条",
-  other: "其他负债",
+  get credit_card() { return t("credit.credit_card"); },
+  get huabei() { return t("credit.huabei"); },
+  get baitiao() { return t("credit.baitiao"); },
+  get other() { return t("credit.other"); },
 };
 
 export const WOOL_TYPE_LABELS = {
-  instant_discount: "立减金",
-  coupon: "优惠券",
-  resale: "买卖套利",
-  cashback: "返现红包",
-  other: "其他羊毛",
+  get instant_discount() { return t("rewardType.instant_discount"); },
+  get coupon() { return t("rewardType.coupon"); },
+  get resale() { return t("rewardType.resale"); },
+  get cashback() { return t("rewardType.cashback"); },
+  get other() { return t("rewardType.other"); },
 };
 
 export const WOOL_STATUS_LABELS = {
-  pending: "未兑现 / 未售出",
-  sold: "已售出 / 已兑现",
-  expired: "已过期 / 作废",
+  get pending() { return t("rewardStatus.pending"); },
+  get sold() { return t("rewardStatus.sold"); },
+  get expired() { return t("rewardStatus.expired"); },
 };
 
 export const EXPENSE_CATEGORY_LABELS = {
-  dining: "餐饮美食",
-  shopping: "日常购物",
-  transport: "交通出行",
-  housing: "居家水电",
-  entertainment: "休闲娱乐",
-  medical: "医疗健康",
-  social: "人情往来",
-  other: "其他支出",
+  get dining() { return t("category.dining"); },
+  get shopping() { return t("category.shopping"); },
+  get transport() { return t("category.transport"); },
+  get housing() { return t("category.housing"); },
+  get entertainment() { return t("category.entertainment"); },
+  get medical() { return t("category.medical"); },
+  get social() { return t("category.social"); },
+  get other() { return t("category.other"); },
 };
 
 export const COMMON_BANKS = [

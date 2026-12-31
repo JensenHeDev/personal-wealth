@@ -178,6 +178,25 @@
       const save = document.getElementById("btn-save");
       const cancel = document.getElementById("btn-cancel");
 
+      let english = !/^zh(?:-|$)/i.test(navigator.language);
+      const text = (zh, en) => english ? en : zh;
+      function showLabels() {
+        if (!english) return;
+        document.documentElement.lang = "en";
+        document.title = "Connection settings · Personal Ledger";
+        document.querySelector("h1").textContent = "Connection settings";
+        document.querySelector(".desc").textContent = "Local and cloud ledgers are separate. Switching modes won’t move your data.";
+        modes.setAttribute("aria-label", "Connection mode");
+        const [localMode, cloudMode] = modes.querySelectorAll(".mode");
+        localMode.querySelector("strong").textContent = "Local";
+        localMode.querySelector("span").textContent = "On this computer";
+        cloudMode.querySelector("strong").textContent = "Cloud";
+        cloudMode.querySelector("span").textContent = "Shared across devices";
+        document.querySelector(".url-label").textContent = "Service address";
+        cancel.textContent = "Cancel";
+        save.textContent = "Save and apply";
+      }
+
       function clearError() {
         errMsg.textContent = "";
         urlInput.removeAttribute("aria-invalid");
@@ -201,7 +220,7 @@
         clearError();
         const cloudUrl = urlInput.value.trim().replace(/\/+$/, "");
         if (cloud.checked && !/^https?:\/\/.+/i.test(cloudUrl)) {
-          errMsg.textContent = "请输入以 https:// 或 http:// 开头的有效网址";
+          errMsg.textContent = text("请输入以 https:// 或 http:// 开头的有效网址", "Enter an address starting with https:// or http://.");
           urlInput.setAttribute("aria-invalid", "true");
           urlInput.focus();
           return;
@@ -213,9 +232,9 @@
             mode: cloud.checked ? "cloud" : "local",
             cloudUrl,
           });
-          if (!result?.ok) errMsg.textContent = result?.error || "保存失败，请重试";
+          if (!result?.ok) errMsg.textContent = result?.error || text("保存失败，请重试", "Couldn’t save your settings. Try again.");
         } catch {
-          errMsg.textContent = "保存失败，请重试";
+          errMsg.textContent = text("保存失败，请重试", "Couldn’t save your settings. Try again.");
         } finally {
           save.disabled = false;
           if (restoreFocus && document.activeElement === document.body) save.focus();
@@ -225,6 +244,8 @@
       (async () => {
         try {
           const cfg = await window.desktopBridge.getConfig();
+          if (cfg.locale) english = cfg.locale === "en";
+          showLabels();
           urlInput.value = cfg.cloudUrl || "";
           const selected = cfg.mode === "cloud" ? cloud : document.getElementById("btn-local");
           selected.checked = true;
@@ -232,7 +253,8 @@
           updateMode();
           selected.focus();
         } catch {
-          errMsg.textContent = "无法读取连接设置，请关闭后重试";
+          showLabels();
+          errMsg.textContent = text("无法读取连接设置，请关闭后重试", "Couldn’t read your settings. Close this window and try again.");
           cancel.focus();
         }
       })();

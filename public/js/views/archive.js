@@ -1,3 +1,4 @@
+import { t } from "../i18n.js";
 import { chartChange, chartOutflow } from "../chart.js";
 import { apiFetch } from "../api.js";
 import { fetchPage } from "../pages.js";
@@ -15,12 +16,12 @@ export function renderFlow(container) {
     <section class="card flow-card">
       <div class="card-header">
         <div>
-          <h2 class="card-title">资产结构与资金流向</h2>
-          <p class="card-subtitle">投资、现金和囤货汇总后扣除负债。消费单独列示。</p>
-          <p class="card-subtitle" id="flow-help">实线表示有余额或支出。可拖动节点，或聚焦后用方向键移动，Home 复位。</p>
+          <h2 class="card-title">${t("archive.assetsAndCashFlow")}</h2>
+          <p class="card-subtitle">${t("archive.investmentsCashAndInventoryLess")}</p>
+          <p class="card-subtitle" id="flow-help">${t("archive.solidLinesIndicateBalancesOr")}</p>
         </div>
         <button type="button" class="btn btn-secondary btn-sm" id="btn-reset-flow">
-          重置布局
+          ${t("archive.resetLayout")}
         </button>
       </div>
       <div class="flow-stage" id="asset-flow-stage">
@@ -28,51 +29,51 @@ export function renderFlow(container) {
 
         <div class="flow-node" data-node-id="invest">
           <div class="flow-node-head">
-            <span class="flow-node-tag flow-tag-sky">投资账户</span>
-            <button type="button" class="flow-node-link" data-goto="accounts" title="前往资金与负债">→</button>
+            <span class="flow-node-tag flow-tag-sky">${t("overview.investments")}</span>
+            <button type="button" class="flow-node-link" data-goto="accounts" title="${t("archive.goToAccounts")}">→</button>
           </div>
           <div class="flow-node-val num">${formatMoney(
             metrics.stockBalanceCents + metrics.fundBalanceCents,
             { masked }
           )}</div>
-          <div class="flow-node-meta num">今日盈亏 ${chartChange(metrics.dailyInvestmentPnlCents, masked)}</div>
+          <div class="flow-node-meta num">${t("archive.returnToday")} ${chartChange(metrics.dailyInvestmentPnlCents, masked)}</div>
           <span class="flow-port flow-port-out" aria-hidden="true"></span>
         </div>
 
         <div class="flow-node" data-node-id="cash">
           <div class="flow-node-head">
-            <span class="flow-node-tag flow-tag-sky">流动现金</span>
-            <button type="button" class="flow-node-link" data-goto="accounts" title="前往资金与负债">→</button>
+            <span class="flow-node-tag flow-tag-sky">${t("archive.liquidCash")}</span>
+            <button type="button" class="flow-node-link" data-goto="accounts" title="${t("archive.goToAccounts")}">→</button>
           </div>
           <div class="flow-node-val num">${formatMoney(metrics.cashBalanceCents, {
             masked,
           })}</div>
-          <div class="flow-node-meta">储蓄卡 · 微信 · 余额宝</div>
+          <div class="flow-node-meta">${t("archive.debitCardsWechatYueBao")}</div>
           <span class="flow-port flow-port-out" aria-hidden="true"></span>
         </div>
 
         <div class="flow-node" data-node-id="stockpile">
           <div class="flow-node-head">
-            <span class="flow-node-tag flow-tag-gain">囤货资产</span>
-            <button type="button" class="flow-node-link" data-goto="stockpile" title="前往囤货估值">→</button>
+            <span class="flow-node-tag flow-tag-gain">${t("overview.inventory")}</span>
+            <button type="button" class="flow-node-link" data-goto="stockpile" title="${t("archive.goToInventoryValuation")}">→</button>
           </div>
           <div class="flow-node-val num">${formatMoney(
             metrics.stockpileActiveValueCents,
             { masked }
           )}</div>
-          <div class="flow-node-meta num">浮盈亏 ${chartChange(metrics.stockpileUnrealizedPnlCents, masked)}</div>
+          <div class="flow-node-meta num">${t("archive.unrealized")} ${chartChange(metrics.stockpileUnrealizedPnlCents, masked)}</div>
           <span class="flow-port flow-port-out" aria-hidden="true"></span>
         </div>
 
         <div class="flow-node flow-node-hub" data-node-id="hub">
           <span class="flow-port flow-port-in" aria-hidden="true"></span>
           <div class="flow-node-head">
-            <span class="flow-node-tag flow-tag-hub">当前净资产枢纽</span>
+            <span class="flow-node-tag flow-tag-hub">${t("archive.netWorth")}</span>
           </div>
           <div class="flow-node-val flow-node-val-lg num ${
             !masked && metrics.netWorthCents < 0 ? "text-loss" : ""
           }">${formatMoney(metrics.netWorthCents, { masked })}</div>
-          <div class="flow-node-meta num">总正资产 ${formatMoney(
+          <div class="flow-node-meta num">${t("archive.totalAssets")} ${formatMoney(
             metrics.totalFundsCents + metrics.stockpileActiveValueCents,
             { masked }
           )}</div>
@@ -82,21 +83,21 @@ export function renderFlow(container) {
         <div class="flow-node" data-node-id="debt">
           <span class="flow-port flow-port-in" aria-hidden="true"></span>
           <div class="flow-node-head">
-            <span class="flow-node-tag flow-tag-loss">信用负债</span>
-            <button type="button" class="flow-node-link" data-goto="accounts" title="前往负债管理">→</button>
+            <span class="flow-node-tag flow-tag-loss">${t("archive.creditDebt")}</span>
+            <button type="button" class="flow-node-link" data-goto="accounts" title="${t("archive.manageDebt")}">→</button>
           </div>
           <div class="flow-node-val num">${chartOutflow(metrics.totalDebtCents, masked)}</div>
-          <div class="flow-node-meta">从正资产中扣减</div>
+          <div class="flow-node-meta">${t("archive.deductedFromAssets")}</div>
         </div>
 
         <div class="flow-node" data-node-id="expense">
           <span class="flow-port flow-port-in" aria-hidden="true"></span>
           <div class="flow-node-head">
-            <span class="flow-node-tag flow-tag-loss">本月消费</span>
-            <button type="button" class="flow-node-link" data-goto="expenses" title="前往每日消费">→</button>
+            <span class="flow-node-tag flow-tag-loss">${t("archive.spendingThisMonth")}</span>
+            <button type="button" class="flow-node-link" data-goto="expenses" title="${t("archive.goToSpending")}">→</button>
           </div>
           <div class="flow-node-val num">${chartOutflow(metrics.expenseMonthTotalCents, masked)}</div>
-          <div class="flow-node-meta num">羊毛落袋 ${chartChange(metrics.woolTotalRealizedPnlCents, masked)}</div>
+          <div class="flow-node-meta num">${t("archive.rewardsReceived")} ${chartChange(metrics.woolTotalRealizedPnlCents, masked)}</div>
         </div>
       </div>
     </section>
@@ -153,46 +154,46 @@ export function renderFlow(container) {
 
 export function renderArchive(container) {
   const { months:snapshotMonths, count, archive } = state.dashboard;
-  const types = {auto:"自动归档",manual:"手动归档",checkin:"盘点"};
-  const statuses = {saved:"已保存",failed:"失败",deleted:"已删除"};
+  const types = {auto:t("archive.automatic"),manual:t("archive.manual"),checkin:t("archive.reconciliation")};
+  const statuses = {saved:t("archive.saved"),failed:t("archive.failed"),deleted:t("archive.deleted")};
   container.innerHTML = `
-    <div class="archive-caption"><span>查看过去的资产、负债与估值口径</span>
-      <button class="btn btn-secondary" id="btn-custom-snapshot">${icons.plus} 补录快照</button></div>
+    <div class="archive-caption"><span>${t("archive.reviewPastAssetsLiabilitiesAnd")}</span>
+      <button class="btn btn-secondary" id="btn-custom-snapshot">${icons.plus} ${t("archive.backdateSnapshot")}</button></div>
     ${archive.missing || archive.recent.length ? `<section class="card archive-health">
-      ${archive.failed ? `<div role="alert">今日归档失败。${archive.todaySaved ? "此前保存的快照已保留。" : ""}${archive.recent[0]?.method==="checkin" ?
-        "请重新核对盘点。" : "可按当前余额再试。"} <button class="btn btn-secondary" id="retry-snapshot">${archive.recent[0]?.method==="checkin" ? "重新盘点" : "重试今日归档"}</button></div>` : ""}
-      ${archive.missing ? `<details open><summary>截至昨日缺少 ${archive.missing} 天快照</summary>
-        <p>仅列最近 8 段。历史余额无法推算，有当日凭据时可补录。</p>
+      ${archive.failed ? `<div role="alert">${t("archive.todaysSnapshotFailed")}${archive.todaySaved ? t("archive.yourPreviousSnapshotWasKept") : ""}${archive.recent[0]?.method==="checkin" ?
+        t("archive.checkTheBalancesAgain") : t("archive.tryAgainWithCurrentBalances")} <button class="btn btn-secondary" id="retry-snapshot">${archive.recent[0]?.method==="checkin" ? t("archive.checkAgain") : t("archive.retrySnapshot")}</button></div>` : ""}
+      ${archive.missing ? `<details open><summary>${t("overview.missingDays", {count:archive.missing})}</summary>
+        <p>${t("archive.showingUpTo8Recent")}</p>
         <div class="archive-gaps">${archive.gaps.map(g=>`<button type="button" class="text-action" data-gap="${g.to}">
-          ${g.from}${g.from===g.to ? "" : " 至 "+g.to} · 补录</button>`).join("")}</div></details>` : ""}
-      ${archive.recent.length ? `<details><summary>最近归档记录 · ${archive.recent[0].archive_date} ${statuses[archive.recent[0].status]}</summary>
-      ${archive.recent.map(r=>`<p>${r.archive_date} · ${types[r.method]}${statuses[r.status]} · ${r.attempts} 次操作 · ${escapeHtml(r.updated_at)}</p>`).join("")}</details>` : ""}
+          ${g.from}${g.from===g.to ? "" : ` ${t("review.to")} `+g.to} ${t("archive.backfill")}</button>`).join("")}</div></details>` : ""}
+      ${archive.recent.length ? `<details><summary>${t("archive.recentSnapshotHistory")} ${archive.recent[0].archive_date} ${statuses[archive.recent[0].status]}</summary>
+      ${archive.recent.map(r=>`<p>${r.archive_date} · ${types[r.method]} · ${statuses[r.status]} · ${r.attempts} ${t("archive.actions")} ${escapeHtml(r.updated_at)}</p>`).join("")}</details>` : ""}
     </section>` : ""}
     <!-- 每日快照历史明细表 -->
     <section class="card">
       <div class="card-header">
         <div>
-          <h2 class="card-title">每日资产快照记录</h2>
-          <p class="card-subtitle">表中为归档原值，明细可对照最新收支。北京时间 23:50 服务在线时尝试归档，已有快照会保留。</p>
+          <h2 class="card-title">${t("archive.dailySnapshots")}</h2>
+          <p class="card-subtitle">${t("archive.originalValuesAreShownCompare")}</p>
         </div>
         ${
           count > 0
             ? `<div class="header-controls">
-                <div class="segmented segmented-sm" role="group" aria-label="快照筛选范围">
+                <div class="segmented segmented-sm" role="group" aria-label="${t("archive.snapshotRange")}">
                   <button type="button" class="segmented-btn ${
                     state.snapshotRange === "7" ? "active" : ""
-                  }" data-snapshot-range="7">近 7 天</button>
+                  }" data-snapshot-range="7">${t("wool.last7Days")}</button>
                   <button type="button" class="segmented-btn ${
                     state.snapshotRange === "30" ? "active" : ""
-                  }" data-snapshot-range="30">近 30 天</button>
+                  }" data-snapshot-range="30">${t("wool.last30Days")}</button>
                   <button type="button" class="segmented-btn ${
                     state.snapshotRange === "all" ? "active" : ""
-                  }" data-snapshot-range="all">全部</button>
+                  }" data-snapshot-range="all">${t("overview.all")}</button>
                 </div>
                 ${
                   snapshotMonths.length > 0
-                    ? `<select id="snapshot-month-select" class="input select-sm" aria-label="按月筛选快照">
-                        <option value="">按月筛选…</option>
+                    ? `<select id="snapshot-month-select" class="input select-sm" aria-label="${t("archive.filterByMonth")}">
+                        <option value="">${t("archive.selectMonth")}</option>
                         ${snapshotMonths
                           .map(
                             (m) =>
@@ -264,21 +265,21 @@ function renderArchiveResults(container,update) {
   const { snapshots:filteredSnapshots, today, page, count, delta:rangeDeltaCents } = state.dashboard;
   const masked = state.masked;
   const totalFilteredSnapshots = page.total;
-  const snapshotRangeLabel = ({"7":"近 7 天","30":"近 30 天",month:state.snapshotMonth+" 月度"})[state.snapshotRange] || "全部记录";
-  const annotation = s => `<small class="archive-source">${snapshotOrigin(s)}${s.revision ? " · 已更新" : ""}${s.changes.length ? " · 流水已修订" : ""}</small>`;
+  const snapshotRangeLabel = ({"7":t("wool.last7Days"),"30":t("wool.last30Days"),month:state.snapshotMonth+` ${t("review.monthly")}`})[state.snapshotRange] || t("archive.allRecords");
+  const annotation = s => `<small class="archive-source">${snapshotOrigin(s)}${s.revision ? ` ${t("archive.updated")}` : ""}${s.changes.length ? ` ${t("archive.transactionsRevised")}` : ""}</small>`;
   container.innerHTML = `
       ${
         count === 0
-          ? `<div class="empty-box">暂无快照记录。点击右上角「记录今日快照」生成你的第一条资产基准线。</div>`
+          ? `<div class="empty-box">${t("archive.noSnapshotsYetSaveTodays")}</div>`
           : `<div class="snapshot-summary-bar" role="status" tabindex="-1">
-              <span class="text-muted">当前视图：<strong style="color:var(--ink);">${escapeHtml(
+              <span class="text-muted">${t("archive.view")}<strong style="color:var(--ink);">${escapeHtml(
                 snapshotRangeLabel
-              )}</strong> · 共 <span class="num">${totalFilteredSnapshots}</span> 条（总计 <span class="num">${
+              )}</strong> ${t("archive.showing")} <span class="num">${totalFilteredSnapshots}</span> ${t("archive.entriesTotal")} <span class="num">${
                 count
-              }</span> 条）</span>
+              }</span> ${t("archive.entries")}</span>
               ${
                 rangeDeltaCents !== null
-                  ? `<span class="num text-muted">区间净值变化：<strong class="${pnlClass(
+                  ? `<span class="num text-muted">${t("archive.changeInNetWorth")}<strong class="${pnlClass(
                       rangeDeltaCents
                     )}">${formatMoney(rangeDeltaCents, {
                       masked,
@@ -287,21 +288,21 @@ function renderArchiveResults(container,update) {
                   : ""
               }
             </div>
-            ${!page.total ? '<div class="empty-box">此区间没有快照，可切换月份或查看全部。</div>' : ""}
+            ${!page.total ? `<div class="empty-box">${t("archive.noSnapshotsForThisPeriod")}</div>` : ""}
             <div class="table-wrap scroll-box desktop-table-only">
               <table class="clean-table table-compact">
                 <thead>
                   <tr>
-                    <th>日期</th>
-                    <th class="right">当日净资产</th>
-                    <th class="right">较前次变化</th>
-                    <th class="right">资金总额</th>
-                    <th class="right">负债总额</th>
-                    <th class="right">囤货总额(口径)</th>
-                    <th class="right">当日投资盈亏</th>
-                    <th class="right">当日消费</th>
-                    <th class="right">当日羊毛结余</th>
-                    <th class="right">操作</th>
+                    <th>${t("report.date")}</th>
+                    <th class="right">${t("archive.netWorthLabel")}</th>
+                    <th class="right">${t("archive.change")}</th>
+                    <th class="right">${t("overview.totalFunds")}</th>
+                    <th class="right">${t("accounts.totalLiabilities")}</th>
+                    <th class="right">${t("archive.inventoryBasis")}</th>
+                    <th class="right">${t("archive.return")}</th>
+                    <th class="right">${t("chart.dailySpending")}</th>
+                    <th class="right">${t("archive.netRewards")}</th>
+                    <th class="right">${t("investments.action")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -314,7 +315,7 @@ function renderArchiveResults(container,update) {
                           ${escapeHtml(s.snapshot_date)}${annotation(s)}
                           ${
                             s.snapshot_date === today
-                              ? `<span class="pill pill-neutral" style="margin-left:6px;padding:1px 7px;font-size:11px;">今日</span>`
+                              ? `<span class="pill pill-neutral" style="margin-left:6px;padding:1px 7px;font-size:11px;">${t("chart.today")}</span>`
                               : ""
                           }
                         </div>
@@ -337,7 +338,7 @@ function renderArchiveResults(container,update) {
                                 showSign: true,
                               })}${
                                 s.prev_snapshot_date
-                                  ? `<div class="text-subtle" style="font-size:11px;">较 ${escapeHtml(
+                                  ? `<div class="text-subtle" style="font-size:11px;">${t("overview.vs")} ${escapeHtml(
                                       s.prev_snapshot_date.slice(5)
                                     )}</div>`
                                   : ""
@@ -352,11 +353,11 @@ function renderArchiveResults(container,update) {
                       <td class="right num">
                         ${formatMoney(s.stockpile_value_cents, { masked })}
                         <div class="text-subtle" style="font-size:11px;">${
-                          s.stockpile_mode_used === "market" ? "当前估值" : "成本价"
+                          s.stockpile_mode_used === "market" ? t("overview.currentValue") : t("overview.cost")
                         }</div>
                       </td>
                       <td class="right num ${pnlClass(s.daily_investment_pnl_cents)}">
-                        ${s.origin==="backfill" ? "未知" : formatMoney(s.daily_investment_pnl_cents, { masked, showSign: true })}
+                        ${s.origin==="backfill" ? t("report.unknown") : formatMoney(s.daily_investment_pnl_cents, { masked, showSign: true })}
                       </td>
                       <td class="right num ${
                         Number(s.daily_expense_cents || 0) > 0 ? "text-loss" : ""
@@ -371,10 +372,10 @@ function renderArchiveResults(container,update) {
                       <td class="right" style="white-space:nowrap;">
                         <button type="button" class="btn btn-secondary btn-sm" data-view-snapshot="${
                           s.id
-                        }" title="查看当日资产切片明细" style="margin-right:4px;">明细</button>
+                        }" title="${t("archive.viewSnapshotDetails")}" style="margin-right:4px;">${t("report.detail")}</button>
                         <button type="button" class="btn btn-danger-ghost btn-sm" data-del-snapshot="${
                           s.id
-                        }" aria-label="删除该日快照" title="删除该日快照">${icons.trash}</button>
+                        }" aria-label="${t("archive.deleteSnapshot")}" title="${t("archive.deleteSnapshot")}">${icons.trash}</button>
                       </td>
                     </tr>`
                     )
@@ -392,7 +393,7 @@ function renderArchiveResults(container,update) {
                       <span class="num mobile-record-title">${escapeHtml(s.snapshot_date)}${annotation(s)}</span>
                       ${
                         s.snapshot_date === today
-                          ? `<span class="pill pill-neutral" style="padding:1px 6px;font-size:10.5px;">今日</span>`
+                          ? `<span class="pill pill-neutral" style="padding:1px 6px;font-size:10.5px;">${t("chart.today")}</span>`
                           : ""
                       }
                       ${
@@ -414,27 +415,27 @@ function renderArchiveResults(container,update) {
                     </div>
                   </div>
                   <div class="mobile-record-meta num">
-                    ${s.prev_snapshot_date ? `<span>较 ${s.prev_snapshot_date}</span>` : ""}
-                    <span>资金 ${formatMoney(s.total_funds_cents, { masked })}</span>
-                    <span class="${s.total_debt_cents > 0 ? "text-loss" : ""}">负债 ${formatMoney(
+                    ${s.prev_snapshot_date ? `<span>${t("overview.vs")} ${s.prev_snapshot_date}</span>` : ""}
+                    <span>${t("archive.funds")} ${formatMoney(s.total_funds_cents, { masked })}</span>
+                    <span class="${s.total_debt_cents > 0 ? "text-loss" : ""}">${t("report.debt")} ${formatMoney(
                       s.total_debt_cents,
                       { masked }
                     )}</span>
-                    <span>囤货 ${formatMoney(s.stockpile_value_cents, { masked })}</span>
+                    <span>${t("archive.inventory")} ${formatMoney(s.stockpile_value_cents, { masked })}</span>
                   </div>
                   <div class="mobile-record-foot">
                     <div class="mobile-record-sub num">
-                      <span>盈亏 <strong class="${pnlClass(s.daily_investment_pnl_cents)}">${s.origin==="backfill" ? "未知" : formatMoney(
+                      <span>${t("archive.returnLabel")} <strong class="${pnlClass(s.daily_investment_pnl_cents)}">${s.origin==="backfill" ? t("report.unknown") : formatMoney(
                         s.daily_investment_pnl_cents,
                         { masked, showSign: true }
                       )}</strong></span>
                       ${
-                        s.daily_expense_cents ? `<span>消费 <strong>${formatMoney(-s.daily_expense_cents,{masked,showSign:true})}</strong></span>` : ""
+                        s.daily_expense_cents ? `<span>${t("cash.expense")} <strong>${formatMoney(-s.daily_expense_cents,{masked,showSign:true})}</strong></span>` : ""
                       }
                     </div>
                     <div class="mobile-record-actions">
-                      <button type="button" class="btn btn-secondary btn-sm" data-view-snapshot="${s.id}">明细</button>
-                      <button type="button" class="btn btn-danger-ghost btn-sm" data-del-snapshot="${s.id}" aria-label="删除该日快照" title="删除该日快照">${icons.trash}</button>
+                      <button type="button" class="btn btn-secondary btn-sm" data-view-snapshot="${s.id}">${t("report.detail")}</button>
+                      <button type="button" class="btn btn-danger-ghost btn-sm" data-del-snapshot="${s.id}" aria-label="${t("archive.deleteSnapshot")}" title="${t("archive.deleteSnapshot")}">${icons.trash}</button>
                     </div>
                   </div>
                 </div>`
@@ -459,14 +460,14 @@ function renderArchiveResults(container,update) {
     btn.addEventListener("click", async () => {
       const id = btn.getAttribute("data-del-snapshot");
       const ok = await confirmDialog({
-        title: "删除该日期的资产快照？",
-        message: "删除将同时移除该日首次原值，下一条快照会重新计算差额。",
-        confirmText: "确认删除",
+        title: t("archive.deleteThisSnapshot"),
+        message: t("archive.thisAlsoRemovesTheOriginal"),
+        confirmText: t("expenses.delete"),
       });
       if (!ok) return;
       try {
         await apiFetch(`/api/snapshots?id=${id}`, { method: "DELETE" });
-        showToast("快照已删除");
+        showToast(t("archive.snapshotDeleted"));
         await appActions.refreshPage("history");
       } catch (err) {
         showToast(err.message, true);

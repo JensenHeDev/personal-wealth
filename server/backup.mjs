@@ -1,3 +1,4 @@
+import { problem } from "./messages.mjs";
 import { validateInvestments } from "./investment-backup.mjs";
 import { containsFullCardNumber } from "./account-fields.mjs";
 import { validateItems } from "./item-backup.mjs";
@@ -56,7 +57,7 @@ export function makeBackup(payload) {
 
 export function packBackup(data) {
   const raw = JSON.stringify(data);
-  if (Buffer.byteLength(raw) > MAX_RESTORE_BYTES) throw Error("当前账本超出可回退大小，已停止覆盖");
+  if (Buffer.byteLength(raw) > MAX_RESTORE_BYTES) throw problem("backup.rollback");
   return gzipSync(raw).toString("base64");
 }
 
@@ -65,76 +66,76 @@ export function unpackBackup(blob) {
     const json = gunzipSync(Buffer.from(blob, "base64"), { maxOutputLength: MAX_RESTORE_BYTES });
     return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(json));
   } catch {
-    throw Error("备份压缩数据损坏或解压后超过 32 MiB");
+    throw problem("backup.gzip");
   }
 }
 
 export function validateBackup(backup) {
-  if (!backup || typeof backup !== "object") throw new Error("无效的备份文件");
+  if (!backup || typeof backup !== "object") throw problem("backup.invalid");
   if (backup.schemaVersion === undefined && ("counts" in backup || "checksum" in backup)) {
-    throw Error("备份缺少版本信息");
+    throw problem("backup.version");
   }
   if (backup.schemaVersion !== undefined) {
-    if (![3, 4, 5, 6, 7, 8, 9, 10, 11, 12].includes(backup.schemaVersion)) throw new Error("不支持此备份版本，请先更新应用");
+    if (![3, 4, 5, 6, 7, 8, 9, 10, 11, 12].includes(backup.schemaVersion)) throw problem("backup.unsupported");
     const { checksum, ...data } = backup;
-    if (!checksum || checksum !== digest(data)) throw new Error("备份完整性校验失败，未修改当前账本");
+    if (!checksum || checksum !== digest(data)) throw problem("backup.integrity");
   }
   if (!["cost", "market"].includes(backup.stockpileValuationMode) ||
       !Number.isSafeInteger(backup.monthlyBudgetCents) || backup.monthlyBudgetCents < 0) {
-    throw new Error("备份的预算或估值设置不完整");
+    throw problem("backup.settings");
   }
   const dates = new Set();
   if (!(backup.schemaVersion >= 7) && (backup.recurringRules || backup.billCycles || backup.entryTemplates ||
       backup.billPlans?.some(p => p.rule_id != null || p.cycle_month != null))) {
-    throw new Error("周期或模板备份缺少对应版本，已停止恢复");
+    throw problem("backup.rules");
   }
   const collections = backup.schemaVersion === 12 ? v12Fields : backup.schemaVersion === 11 ? v11Fields : backup.schemaVersion === 10 ? v10Fields : backup.schemaVersion === 9 ? v9Fields : backup.schemaVersion === 8 ? v8Fields : backup.schemaVersion === 7 ? v7Fields : backup.schemaVersion >= 5 ? v5Fields :
     backup.schemaVersion === 4 ? v4Fields : fields;
   if (backup.schemaVersion && (!backup.counts || Array.isArray(backup.counts) ||
-      Object.keys(backup.counts).some(k => !Object.hasOwn(collections,k)))) throw Error("备份记录数清单与版本不符");
+      Object.keys(backup.counts).some(k => !Object.hasOwn(collections,k)))) throw problem("backup.counts");
   const owners = new Set();
   for (const [table, required] of Object.entries(collections)) {
     const ids = new Set();
     const rows = backup[table];
     if (!Array.isArray(rows) || (backup.schemaVersion && backup.counts?.[table] !== rows.length)) {
-      throw new Error(`备份缺少 ${table} 或记录数不符，已停止恢复`);
+      throw problem("backup.table", { table });
     }
     for (const row of rows) {
       if (!row || typeof row !== "object" || Array.isArray(row) || required.some(key => !Number.isSafeInteger(row[key])) ||
           Object.entries(row).some(([k, v]) => k.endsWith("_cents") && v !== null && !Number.isSafeInteger(v))) {
-        throw new Error(`${table} 金额格式异常，已停止恢复`);
+        throw problem("backup.amount", { table });
       }
       if (row.user_id != null) {
         owners.add(row.user_id);
-        if (!Number.isSafeInteger(row.user_id) || row.user_id < 1 || owners.size > 1) throw Error("备份记录所属账本不一致");
+        if (!Number.isSafeInteger(row.user_id) || row.user_id < 1 || owners.size > 1) throw problem("backup.owner");
       }
       if (row.id != null) {
-        if (!Number.isSafeInteger(row.id) || row.id < 1 || ids.has(row.id)) throw Error("备份记录编号无效或重复");
+        if (!Number.isSafeInteger(row.id) || row.id < 1 || ids.has(row.id)) throw problem("backup.ids");
         ids.add(row.id);
       }
       if ((table === "fundAccounts" && containsFullCardNumber(row.name)) ||
           (table === "creditAccounts" && [row.bank_or_platform,row.card_alias].some(containsFullCardNumber))) {
-        throw Error("账户名称疑似包含完整银行卡号，已停止恢复");
+        throw problem("backup.card");
       }
       if (table === "snapshots") {
-        if (!validDate(row.snapshot_date) || dates.has(row.snapshot_date)) throw new Error("备份包含重复或无效快照日期");
+        if (!validDate(row.snapshot_date) || dates.has(row.snapshot_date)) throw problem("backup.dates");
         dates.add(row.snapshot_date);
         if (row.net_worth_cents !== row.total_funds_cents - row.total_debt_cents + row.stockpile_value_cents) {
-          throw new Error("快照金额不平，请核对原始备份");
+          throw problem("backup.totals");
         }
         if (typeof row.detail_json === "string") JSON.parse(row.detail_json || "{}");
       }
       if ((table === "expenseRecords" && (!validDate(row.expense_date) || (row.amount_cents <= 0 && !(backup.schemaVersion >= 6 && row.transaction_id && row.amount_cents < 0)))) ||
           (table === "woolRecords" && !validDate(row.record_date)) ||
           (table === "stockpileItems" && (!Number.isFinite(row.quantity) || row.quantity < 0))) {
-        throw new Error(`${table} 日期、数量或金额无效`);
+        throw problem("backup.values", { table });
       }
     }
   }
   if (backup.schemaVersion >= 4) validatePlanningBackup(backup);
   else if (backup.billPlans || backup.monthlyBudgets || backup.billPayments || backup.reserveCents != null ||
       backup.expenseRecords.some(row => row.bill_payment_id != null)) {
-    throw new Error("账单备份缺少版本信息，已停止恢复");
+    throw problem("backup.bills");
   }
   if (backup.schemaVersion >= 12) {
     const seen = new Set();
@@ -159,21 +160,21 @@ export function validateBackup(backup) {
     for (const r of backup.snapshots) {
       if (!validSource(r) || !Number.isSafeInteger(r.revision) || r.revision < 0 ||
           (r.daily_income_cents !== null && !Number.isSafeInteger(r.daily_income_cents)) ||
-          (r.revision === 0 ? r.first_json !== null : typeof r.first_json !== "string")) throw Error("快照来源或版本有误");
+          (r.revision === 0 ? r.first_json !== null : typeof r.first_json !== "string")) throw problem("backup.origin");
       if (r.revision) {
         const first = JSON.parse(r.first_json);
         if (!first || !validSource(first) ||
             first.net_worth_cents !== first.total_funds_cents-first.total_debt_cents+first.stockpile_value_cents)
-          throw Error("快照原始金额或来源有误");
+          throw problem("backup.original");
       }
     }
     for (const r of backup.archiveRuns) {
       if (!validDate(r.archive_date) || seen.has(r.archive_date) || !["auto","manual","checkin"].includes(r.method) ||
         !["saved","failed","deleted"].includes(r.status) || (r.status !== "failed" && (r.status === "saved") !== dates.has(r.archive_date)) ||
-        r.attempts < 1 || typeof r.updated_at !== "string") throw Error("归档任务与快照不一致");
+        r.attempts < 1 || typeof r.updated_at !== "string") throw problem("backup.archive");
       seen.add(r.archive_date);
     }
-  } else if (backup.archiveRuns != null) throw Error("归档任务缺少版本信息");
+  } else if (backup.archiveRuns != null) throw problem("backup.jobs");
   validateReviewSettings(backup);
   validateCashBackup(backup);
   validateStatements(backup);

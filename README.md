@@ -1,134 +1,55 @@
+**简体中文** | [English](README.en.md)
+
+![Personal Ledger 个人账本与资产管理](docs/assets/brand/pw-hero-banner-zh.jpg)
+
+[![Web 3.0.0](https://img.shields.io/badge/Web-3.0.0-126b65)](package.json) [![Windows x64 3.0.2](https://img.shields.io/badge/Windows_x64-3.0.2-2563eb)](desktop/package.json) [![Android 3.0.1](https://img.shields.io/badge/Android-3.0.1-247346)](mobile/package.json) [![简体中文 / English](https://img.shields.io/badge/简体中文-English-475569)](public/js/i18n.js) [![GitHub stars](https://img.shields.io/github/stars/JensenHeDev/personal-wealth?style=flat)](https://github.com/JensenHeDev/personal-wealth) [![MIT](https://img.shields.io/badge/License-MIT-475569)](LICENSE)
+
 # Personal Ledger · 个人账本与资产管理
 
-**3.0.0 · main 源码版**　[升级与验证记录](docs/RELEASE-3.0.0.md) · [升级评估基线](docs/UPGRADE-ROADMAP.md) · [许可与归属](public/NOTICE.txt)
+**花了多少钱，账户里还剩多少，月底前有哪些钱不能动？** 用余额盘点建立起点，按需开启逐笔记账，再把信用账单、投资和库存放进同一张资产表。
 
-日常可以只盘点余额，也可以让选定账户随收支变化。第一次使用，建议先核对总览里的现金、信用欠款和库存，再决定哪些账户要逐笔记账。老账户升级后保留原有盘点方式。
+[使用指南](docs/zh-CN/guide.md) · [核算示例](docs/zh-CN/accounting.md) · [备份与换机](docs/zh-CN/backup.md) · [自建服务](docs/zh-CN/deployment.md) · [社交分享图](docs/assets/brand/pw-social-preview-zh.png)
 
-## 先用虚拟账本试一遍
+## 用虚拟账本试一笔
 
-推荐 Node.js 22.13 及以上的 22.x 版本和 npm。本次验证用 Node.js 22.23.1。根清单保留原有的 Node.js 22.5 下限，22.5–22.12 运行内置 SQLite 需要额外的实验开关，以下命令按无需开关的版本编写。项目已带网页组件和 Excel 解析模块，无需先构建前端。在干净的开发副本中安装锁定依赖后，启动隔离预览。
+安装带 `node:sqlite` 的 Node.js 22.5+，建议使用最新的 22.x 维护版。在仓库根目录运行下列命令。
 
 ```sh
 npm ci
 node --no-warnings scripts/isolated-preview.mjs
 ```
 
-打开终端打印的随机回环地址，使用虚构资料注册。预览使用独立内存 SQLite、临时会话配置和模拟行情，不加载本地环境文件。按 Ctrl+C 停止后，内存中的账本消失。试用时请用独立浏览器配置，本机草稿和偏好可能留在浏览器中。
+打开终端打印的回环地址，用虚构资料注册。预览使用内存数据库和模拟行情。按 Ctrl+C 后账本消失，浏览器里的草稿和偏好可能保留，请使用独立浏览器配置。
 
-### 盘点和流水怎样配合
+1. 在「资金与负债」把现金余额设为 1,000 元，确认期初并开启流水。
+2. 选「记一笔」，输入「午餐花了三十五块六」，检查日期、分类和现金账户后保存。余额应为 964.40 元。
+3. 如果 1,000 元已经是午餐后的余额，补记时选「仅统计」。消费仍计入预算，现金保持 1,000 元。
 
-1. 在「资金与负债」盘点现金与欠款。如果已把今天的支出算进余额，直接在「记一笔」选「仅统计」补记，避免再扣一次。
-2. 想逐笔维护的现金或信用账户，先核实金额，再点「开启流水」，确认生效日和期初余额或欠款。开启后通过记账或盘点认领差异，不能直接覆盖金额或删除账户。已有记录及往日补记不会追溯扣款。
-3. 在总览点「记一笔」，选收支方向、日期、分类和账户，核对金额后保存。可用常用模板预填。保存失败保留输入，遇到跨端冲突先核对最新值。结果不明时先查回执，避免另开一笔。
-4. 对照收支明细核实变动。录错可从相应业务入口撤销，实际退货用原单退款。盘点只提交改过的行，同一账户有冲突需再次确认。差异可认领为遗漏收支或余额调整。
+![虚拟账本总览，净资产 119,600 元，未来 30 天可用现金 50,474 元](docs/assets/screenshots/overview-zh.png)
 
-下表每行单独说明一笔交易的影响。金额单位为元，假定无溢缴、手续费或其他变动。
+## 在自己的设备上使用
 
-| 操作 | 账户变化 | 净资产变化 | 消费或收入 |
-| --- | --- | ---: | --- |
-| 补记已盘点的午餐 28.50，选仅统计 | 无 | 0 | 消费 +28.50 |
-| 现金流水账户支付午餐 28.50 | 现金 −28.50 | −28.50 | 消费 +28.50 |
-| 信用账户消费 100 | 欠款 +100 | −100 | 消费 +100 |
-| 现金账户还款 100 | 现金和欠款各 −100 | 0 | 不再记消费 |
-| 两个现金账户间转账 500 | 转出 −500，转入 +500 | 0 | 无 |
-| 工资实际到账 8,000，关联现金账户 | 现金 +8,000 | +8,000 | 收入 +8,000 |
-
-## 总览与每月安排
-
-金额以人民币整数分计算，账本日期按北京时间。总览三项指标回答不同问题，不能相加。
-
-| 指标 | 怎样看 |
+| 入口 | 账本位置与使用方式 |
 | --- | --- |
-| 净资产 | 资金合计减负债，再加按当前口径计入的库存。信用溢缴款计入资金，但不算可动用现金。授信额度、优惠面值和未来工资不算现有资产。 |
-| 未来 30 天可动用现金 | 从现金扣除应急预留、截至第 30 天的未付固定支出和信用待还，含逾期款和期内信用估算。缺少账单时还可能暂留未确认欠款。负数表示缺口。 |
-| 本月预算剩余 | 当月预算减当月消费，含仅统计的消费。按月保留设置，填 0 可关闭当月预算提醒。 |
+| 网页与 PWA | 连接自己的服务。登录页和设置页都能选简体中文、English 或跟随系统。 |
+| [Windows x64](https://github.com/JensenHeDev/personal-wealth/releases/tag/v3.0.2) | 安装版与便携版均可选本机 SQLite 或云端服务。切换模式不会搬迁数据。 |
+| [Android](https://github.com/JensenHeDev/personal-wealth/actions/workflows/build-android.yml) | 通过 HTTPS 连接服务。长按图标打开连接设置，调试 APK 从成功的构建下载。 |
 
-在「账单与计划」登记工资、固定开销和信用账期，按需设置周期和提前提醒。可改当期、跳过或停止后续安排。计划到期不会自行扣款。到账、付款或分次还款后登记实际收付，已盘点的金额避免再次联动账户。已由信用账单覆盖的固定开销只预留一次。估算和实际欠款不一致时请核对账单日、到期日和已还金额。请用账户别名，不要填写完整卡号、验证码或网银密码。
+徽章显示源码清单版本。双语升级随本次源码提供，已发布的安装包保持原样。语言只影响界面、提示与报表。人民币按整数分核算，日期按北京时间，用户录入的名称和备注原样保留。
 
-## 批量导入与日常复盘
+**换机前导出全量 JSON 并妥善保管。** 恢复会覆盖当前账号的账本。CSV 用于分析，无法恢复账本。离线草稿留在本机，联网后逐笔核对，不会在后台自动入账。
 
-- **导入交易明细**　在「日常收支 → 导入账单」选 CSV、TSV、XLS 或 XLSX。建议使用 HTTPS 或回环地址，供浏览器计算去重摘要。单文件最多 8 MiB，单表最多 5,000 行、100 列，一次确认最多 1,000 笔。文件在本机解析，核对编码、工作表、列映射、分类、疑似重复和余额预览后，才向当前服务提交勾选的规范记录和去重标识。退款、转账和还款请从对应入口登记。默认仅统计，今天的记录可按账户能力联动。导入历史支持整批撤销，有关联退款时先撤销退款。
-- **投资**　股票、ETF 和基金可按标的录入代码与份额。要核算收益，先确认证券现金、份额和总成本。买入费用计入成本，卖出按移动加权平均结转成本。份额保留六位小数，单价保留四位，金额舍入到分。入金与出金单列，分红与费用进入收益日历。区分估值、确认净值和手工盘点，旧报价仅作参考，同一业务日不重复计收益。缺成本时不能据市值变化推断投资收益。开启自动行情会向外部行情服务查询标的。
-- **权益与库存**　按领取、到期、兑现日期区分优惠面值、实际节省与现金返现。现金到账可关联收入。库存按自用、待售分批入库，消耗减少库存，购入或售出可关联当天现金，不重复计日常收支。按批次逆序撤销。成本与当前估值切换造成的净资产变化单列。
-- **归档与复盘**　快照区分真实盘点、复制当前值、事后补录和旧版未知来源。补记流水可对照原始与修订汇总，历史资产切片保留原值。月度或年度复盘按边界快照核对净资产、确认收支、投资、库存和调整。边界不足显示未知，待核对差额可按时段下钻。可设目标、自选主页卡片、导出本期 CSV。防窥时不能导出复盘 CSV。
+## 文档与开发
 
-## 多端使用与本机数据
+| 任务 | 从这里开始 |
+| --- | --- |
+| 记账、导入、月度复盘 | [使用指南](docs/zh-CN/guide.md) · [核算与估值](docs/zh-CN/accounting.md) |
+| 同步、换机、部署 | [跨端与草稿](docs/zh-CN/clients.md) · [备份与恢复](docs/zh-CN/backup.md) · [部署](docs/zh-CN/deployment.md) |
+| 阅读源码、接入 API | [架构](docs/zh-CN/architecture.md) · [数据模型](docs/zh-CN/data-model.md) · [API](docs/zh-CN/api.md) |
+| 构建、测试与反馈 | [开发指南](docs/zh-CN/development.md) · [贡献指南](CONTRIBUTING.md) · [安全指南](SECURITY.md) |
 
-- 登录和设置页显示服务来源。请先核对**服务地址和当前账号**。连接同一服务和账号才会看到同一份账本。切换服务不会复制或合并数据库。回环地址本身不能说明服务端使用哪种数据库。
-- 登录并加载账本后，「记一笔」和账单收付可暂存为[本机草稿](docs/parallel/11-offline.md)。恢复联网或回到前台会核对日期、身份与版本。网页、主屏幕应用、Android 和 Windows 连接同一服务时，前台通常每 5 秒核对一次。开启节省流量时约每 15 秒核对一次。同一浏览器内的标签页还会在保存后互相通知。编辑中的表单会保留，关闭后再更新。按提示逐笔确认，结果未知的先「查回执并核对」。没有后台自动入账，恢复、删除和设置等操作不排队。不要依赖断网冷启动。
-- [智能记账](docs/parallel/13-entry.md)在本机识别中文单笔收支。输入「昨天午餐花了三十五块六」，核对日期、35.60 元和建议分类后再保存。多笔或金额含糊时请改写，也可清空原句手填。手选分类优先，只有主动选择记住时才保存纠错。原句和规则不随流水上传。
-- 本机草稿、分类规则和纠错偏好按服务及用户隔离，退出后保留在本机，不随账本备份或跨设备迁移。清理站点数据前先处理未入账项目。防窥和深浅主题只影响显示，不能保护已下载的文件。
-- **浏览器**　在 HTTPS 或回环地址打开服务，按设置页或浏览器菜单提示安装到主屏幕。断网后重新打开首页会显示离线说明。静态缓存不保存账本接口响应、导入文件或备份。
-- **Windows 3.0.2**　[下载 x64 安装版或便携版](https://github.com/JensenHeDev/personal-wealth/releases/tag/v3.0.2)。可用桌面应用的本地账本，也可连接已有服务。本地数据库保存在应用用户目录的 `data/wealth.db`，与网页服务默认库分开。仅可信本地页面可调用系统提醒和备份文件操作，连接远端服务时使用网页功能。
-- **Android 3.0.1**　首次打开直接进入[云端账本](https://personal-wealth-liart.vercel.app)登录页，登录有效时直接进入账本。长按应用图标选择「连接设置」可切换到自建 HTTPS 服务，连接失败也可以在此重试。系统浏览器的登录状态不会自动共享。详见[原生操作](docs/parallel/12-native.md)。
+### Release Windows x64
 
-## 备份、换机与回退
+正式发布前同步桌面清单和锁文件版本，添加 `docs/windows/版本号.md`。在 [Release Windows x64](https://github.com/JensenHeDev/personal-wealth/actions/workflows/release-windows.yml) 选择 main，输入不带 v 的桌面版本。工作流验证安装和启动，核对草稿附件后自动发布。先核对已有运行，失败时重跑失败的作业，已发布的版本只核验下载，不覆盖附件。参见 [3.0.2 发布记录](docs/windows/3.0.2.md)。
 
-**JSON 恢复会覆盖当前账号的账本和相关设置。** 账单导入只增加选中的交易，两者用途不同。JSON 与 CSV 均为明文，请存入受保护位置。CSV 适合查看和分析，不能替代完整备份。导出全量 JSON 或 CSV 期间若其他设备修改了账本，服务会停止本次导出。请等写入完成后重新导出。
-
-1. 在「设置 → 备份与恢复」导出全量 JSON，独立保存。换机时先确认目标服务和账号。如有要留存的「上次恢复前的副本」，也请先下载。
-2. 选「导入 JSON 恢复」。文件会上传至**当前服务**暂存并预检。核对各集合数量、同数量内容变化、将清空的项目和设置变化，再二次确认。预览后账本有变动须重做预览。未收到提交结果时重试原确认以核实回执。
-3. 恢复后复核账户、余额、历史快照和关联流水。需要回退时下载恢复前副本，按同一流程导入。服务只保留最近一次成功覆盖前的副本。恢复账本不会回退应用或数据库结构，也不会恢复本机草稿。
-
-网页分块恢复支持单个 JSON 文件最多 **48 MiB**，去除排版后最多 **32 MiB**，每块 **256 KiB**。每用户一个暂存任务，1 小时后过期。支持 Web Crypto 时可重选同一文件续传，否则在原对话框重试。旧 gzip 通道解压上限 32 MiB。可选原生系统选择器另限 **5 MiB**，超限时手动改用网页入口。当前 JSON 格式为 v12，兼容符合原结构的无版本备份和 v3–v12。旧版缺少的新业务集合可能被清空，务必核对预览。
-
-## 运行自己的服务
-
-### 本地与容器
-
-在独立副本中用 `npm ci` 安装依赖。如只运行服务可用 `npm ci --omit=dev`。通过私有运行配置为 `SESSION_SECRET` 设置独立、稳定的强随机值，至少 16 个字符。不要把配置、真实账本或导出文件提交到仓库。正式启动会读取运行配置并初始化或迁移目标库，已有账本请先按[升级步骤](docs/RELEASE-3.0.0.md)备份。
-
-运行 `npm start`，默认地址为 `http://127.0.0.1:3080`。没有配置远端数据库时使用本地 SQLite，默认文件为 `data/wealth.db`，可用 `DATABASE_PATH` 指定。首次注册后可设 `ALLOW_REGISTRATION=false` 并重启服务以关闭开放注册。密码经 scrypt 加盐处理，会话使用 HttpOnly Cookie。对外访问请使用 HTTPS。
-
-[Dockerfile](Dockerfile) 复制服务和网页资源，默认使用容器内 3080 端口。使用 SQLite 时持久化挂载 `/app/data`，避免更换容器后丢失账本。宿主机仅按需要开放端口。
-
-### Vercel 与归档
-
-- [云函数入口](api/index.js)和[路由及定时配置](vercel.json)适用于站点根路径。网页资源位于 `public/`，无需运行 Vite 开发服务器。Vercel 需要持久化远端库，请按用途选择一种并通过平台私有设置注入配置。
-- 服务优先识别 Neon PostgreSQL 的 `DATABASE_URL` 或 `POSTGRES_URL`，其次识别 Turso 的 `TURSO_DATABASE_URL` 或 `LIBSQL_URL` 与 `TURSO_AUTH_TOKEN`。另设独立的会话密钥和 `CRON_SECRET`，限制公开注册。费用、定时精度、请求体和事务限制取决于平台及套餐，分块上传不能保证云端一定可恢复大文件。
-- 本地常驻服务在北京时间 23:50 起尝试当天归档，失败可在跨日前重试。桌面本地调度依赖应用运行。Vercel Cron 配置为 UTC 15:50 请求 `/api/cron/daily-snapshot`，部分失败返回 503。请查看归档结果与缺失日期，停机漏记不会用今天的资产自动补齐。
-
-## 开发与验证
-
-原生 ES 模块负责启动、导航和共享状态。收支表单、模板、预算和明细组件使用 [Vue 3 与 TypeScript](frontend/index.ts)。修改组件后运行 `npm run build:ui`，随源码保留生成的 `public/js/components/ledger.js` 与同目录 Vue 许可。项目[构建脚本](scripts/build-ui.mjs)禁用环境文件加载。
-
-```sh
-npm test
-npm run check:ui
-node scripts/check-source.mjs
-git -c core.safecrlf=false diff --check
-```
-
-`npm test` 使用虚构数据、内存数据库、回环 HTTP 和模拟服务。`check:ui` 核对类型、生成模块和许可。改动网页资源后，核对 [Service Worker](public/sw.js) 的 `STATIC_PATHS`，运行 `node tests/pwa-assets.mjs`，将输出的 `REVISION` 更新到同一文件，再跑测试。
-
-### Windows 和 Android 构建
-
-在已运行 `npm ci` 的项目根目录执行。Windows x64 桌面回归需要可用的桌面会话。构建命令在 `desktop/dist/` 生成安装程序和便携版。
-
-```sh
-npm --prefix desktop ci
-npm --prefix desktop run test:ui
-npm --prefix desktop run build:win
-node desktop/verify-release.mjs
-```
-
-最后一步需要 Git 和 7-Zip（`7z`）。它会解开安装版和便携版，核对内置程序、页面和服务，再生成 `desktop/dist/SHA256SUMS.txt`。
-
-正式发布时同步更新桌面清单和锁文件，并添加 `docs/windows/版本号.md`。在 [Release Windows x64](https://github.com/JensenHeDev/personal-wealth/actions/workflows/release-windows.yml) 选择 main，输入桌面版本号（不带 v）。工作流会检查版本并在临时 Windows 环境验证安装和启动，核对草稿附件后自动发布。关闭终端不影响任务。网络中断先查看原任务，失败时重跑失败的作业。已发布的同一版本只核对下载，不覆盖附件。
-
-Android 需要 JDK 21、Android SDK 35 和 Build Tools。将 `JAVA_HOME` 和 `ANDROID_HOME` 指向相应目录。仅首次生成工程时运行 `add:android`，已有工程从 `sync` 开始同步原生源码、图标及版本。自建部署可在同步时用 `APP_SERVER_URL` 指定公开的 HTTPS 服务地址。该地址会写入 APK，不能包含凭据、查询参数或片段。
-
-```sh
-npm --prefix mobile ci
-npm --prefix mobile run add:android
-npm --prefix mobile run sync
-npm --prefix mobile run check:build -- --require-android
-```
-
-在 `mobile/android/` 执行 `./gradlew :app:assembleDebug`，Windows PowerShell 使用 `.\gradlew.bat :app:assembleDebug`。调试包生成在 `app/build/outputs/apk/debug/app-debug.apk`。也可在 [GitHub Actions](https://github.com/JensenHeDev/personal-wealth/actions/workflows/build-android.yml) 打开成功的构建，下载保留 30 天的 `Personal-Ledger-Android-APK`。该制品用于调试，未做应用商店发布签名。
-
-两端依赖齐备后，在根目录运行 `npm run test:platform -- --offline-build --require-android`。它会检查 Windows 临时构建和 Android 前置条件，APK 编译需单独执行。详见[集成验证及限制](docs/RELEASE-3.0.0.md)。
-
-## 开源许可
-
-上游项目为 `JensenHeDev/personal-wealth`。项目代码采用 [MIT License](LICENSE)，保留原版权声明。网页随附 [Vue 许可](public/js/components/vue-LICENSE.txt)及 [SheetJS CE 来源说明](public/vendor/sheetjs/README.md)和 [Apache-2.0 许可](public/vendor/sheetjs/LICENSE)。再分发时请一并保留[版权与第三方说明](public/NOTICE.txt)及对应许可文件。
+项目代码采用 [MIT 许可](LICENSE)。再分发请保留[第三方说明](public/NOTICE.txt)、[Vue 许可](public/js/components/vue-LICENSE.txt)、[SheetJS CE 来源](public/vendor/sheetjs/README.md)和 [Apache-2.0 许可](public/vendor/sheetjs/LICENSE)。

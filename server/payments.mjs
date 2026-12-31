@@ -1,3 +1,4 @@
+import { problem } from "./messages.mjs";
 import { appendMovement, billKind, getTransaction } from "./cash.mjs";
 import { getDb } from "./db.mjs";
 import { getLocalDateString } from "./money.mjs";
@@ -6,7 +7,7 @@ import { conflict, draftGuard, nextRevision, planMoney, runPlanBatch, validKey }
 export async function settlePlan(userId, body, reverse = false, sync = null) {
   const db = await getDb();
   const { plan_id: planId, payment_id: paymentId } = body;
-  if (!validKey(paymentId) || !validKey(planId)) throw new Error("缺少结算编号");
+  if (!validKey(paymentId) || !validKey(planId)) throw problem("payment.id");
   const [plan, saved] = await Promise.all([
     db.get("SELECT * FROM bill_plans WHERE user_id = ? AND plan_id = ?", [userId, planId]),
     db.get("SELECT * FROM bill_payments WHERE user_id = ? AND payment_id = ?", [userId, paymentId]),
@@ -17,7 +18,7 @@ export async function settlePlan(userId, body, reverse = false, sync = null) {
   const fundId = reverse ? saved.fund_id : (body.fund_id ? Number(body.fund_id) : null);
   const amount = reverse ? saved.amount_cents : planMoney(body.amount_yuan);
   if (!["account", "counted"].includes(mode) || (mode === "account" ? !Number.isSafeInteger(fundId) : fundId !== null)) {
-    throw new Error("请选择已盘点或指定实际收付款账户");
+    throw problem("payment.account");
   }
   if (saved && (!reverse || saved.reversed_on)) {
     if (saved.mode !== mode || saved.fund_id !== fundId || saved.amount_cents !== amount || (!reverse && saved.reversed_on)) throw conflict();
@@ -25,12 +26,12 @@ export async function settlePlan(userId, body, reverse = false, sync = null) {
   }
   if (!reverse && plan.kind === "income" && body.received !== true &&
       await db.get("SELECT rule_id FROM bill_cycles WHERE user_id=? AND plan_id=?", [userId, planId])) {
-    throw new Error("请确认本期收入已实际到账");
+    throw problem("payment.confirm");
   }
   if (plan.revision !== body.revision) throw conflict();
   const delta = reverse ? -amount : amount;
   const paid = plan.paid_cents + delta;
-  if (!amount || paid < 0 || paid > plan.amount_cents) throw new Error("请核对结算金额，不能为零或超出剩余金额");
+  if (!amount || paid < 0 || paid > plan.amount_cents) throw problem("payment.amount");
 
   const today = getLocalDateString();
   const statements = [

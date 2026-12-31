@@ -1,10 +1,13 @@
+import { problem, errorText, quoteText, message } from "./messages.mjs";
+import { requestLanguage } from "./language.mjs";
+import { translator } from "../public/js/i18n.js";
 import { createHash } from "node:crypto";
 import zlib from "node:zlib";
 import { containsFullCardNumber, VALID_CREDIT_CATEGORIES, VALID_FUND_CATEGORIES } from "./account-fields.mjs";
 import { importBackup, currentBackup, readExportSnapshot, MAX_PART_BODY } from "./restore.mjs";
 import { cleanRestoreUploads } from "./restore-schema.mjs";
 import { getPageUpdate } from "./summary.mjs";
-import { captureSnapshotForDate, removeSnapshot, revised, runAutoDailySnapshots, originNames } from "./archive.mjs";
+import { captureSnapshotForDate, removeSnapshot, revised, runAutoDailySnapshots } from "./archive.mjs";
 export { captureSnapshotForDate, runAutoDailySnapshots };
 import { moveItem, saveItem, stockTotals, valuationStatements } from "./items.mjs";
 import { saveReviewSettings } from "./review-settings.mjs";
@@ -58,6 +61,16 @@ import { syncEntry } from "./sync.mjs";
 
 function sendJson(res, status, data, extraHeaders = {}) {
   res._finishPost?.(status, data);
+  // Store untranslated results for concurrent retries. Localize only response
+  // fields owned by this API, never user names, notes or backup payloads.
+  if (status >= 400 && data?.error instanceof Error) {
+    data = { ...data, error: errorText(data.error, res._language) };
+  } else if (Array.isArray(data?.failed)) {
+    data = { ...data, failed: data.failed.map(row => ({
+      ticker: row.ticker || message("market.empty", res._language),
+      reason: errorText(row.reason, res._language),
+    })) };
+  }
   const body = JSON.stringify(data);
   const headers = {
     "Content-Type": "application/json; charset=utf-8",
@@ -87,12 +100,12 @@ async function readJsonBody(req, maxBytes = 1024 * 1024) {
   if (req.body != null) {
     const parsed = typeof req.body === "object" && !Buffer.isBuffer(req.body);
     const raw = parsed ? JSON.stringify(req.body) : req.body;
-    if (Buffer.byteLength(raw) > maxBytes) throw new Error("请求体过大");
+    if (Buffer.byteLength(raw) > maxBytes) throw problem("request.size");
     if (parsed) return req.body;
     try {
       return raw.toString().trim() ? JSON.parse(raw.toString()) : {};
     } catch {
-      throw new Error("无效的 JSON 请求格式");
+      throw problem("request.json");
     }
   }
   const chunks = [];
@@ -100,7 +113,7 @@ async function readJsonBody(req, maxBytes = 1024 * 1024) {
   for await (const chunk of req) {
     totalLen += chunk.length;
     if (totalLen > maxBytes) {
-      throw new Error("请求体过大");
+      throw problem("request.size");
     }
     chunks.push(chunk);
   }
@@ -110,7 +123,7 @@ async function readJsonBody(req, maxBytes = 1024 * 1024) {
   try {
     return JSON.parse(raw);
   } catch {
-    throw new Error("无效的 JSON 请求格式");
+    throw problem("request.json");
   }
 }
 
@@ -130,7 +143,7 @@ function claimPost(req, res, userId, path, key, body) {
   const digest = fingerprint(body);
   const prior = recentPosts.get(scope);
   if (prior) {
-    if (prior.digest !== digest) return { status:409, data:{ error:"请求内容已变更，请核对后重新提交" } };
+    if (prior.digest !== digest) return { status:409, data:{ error:problem("request.changed") } };
     return prior.result;
   }
   const { promise, resolve } = Promise.withResolvers();
@@ -151,11 +164,14 @@ function claimPost(req, res, userId, path, key, body) {
 export async function handleApiRequest(req, res, urlObj) {
   const { pathname, searchParams } = urlObj;
   const method = req.method || "GET";
+  const language = requestLanguage(req.headers, searchParams);
+  res._language = language;
+  const tr = translator(language);
 
   if (["POST", "PUT", "PATCH", "DELETE"].includes(method)) {
     const csrfHeader = req.headers["x-requested-with"];
     if (csrfHeader !== "PersonalWealth") {
-      return sendJson(res, 403, { error: "安全校验未通过（缺少有效请求标识）" });
+      return sendJson(res, 403, { error: tr("auth.forbidden") });
     }
   }
 
@@ -181,7 +197,7 @@ export async function handleApiRequest(req, res, urlObj) {
       const { allowRegistration } = await getAuthStatus();
       if (!allowRegistration) {
         return sendJson(res, 403, {
-          error: "当前站点已关闭公开注册（ALLOW_REGISTRATION=false）",
+          error: tr("auth.closed"),
         });
       }
       const body = await readJsonBody(req);
@@ -189,10 +205,10 @@ export async function handleApiRequest(req, res, urlObj) {
       const password = String(body.password ?? "");
 
       if (username.length < 2 || username.length > 32) {
-        return sendJson(res, 400, { error: "用户名长度需在 2 到 32 个字符之间" });
+        return sendJson(res, 400, { error: tr("auth.userLength") });
       }
       if (password.length < 8 || password.length > 128) {
-        return sendJson(res, 400, { error: "密码长度至少需要 8 位" });
+        return sendJson(res, 400, { error: tr("auth.passwordLength") });
       }
 
       const db = await getDb();
@@ -201,10 +217,10 @@ export async function handleApiRequest(req, res, urlObj) {
         [username]
       );
       if (existing) {
-        return sendJson(res, 409, { error: "该用户名已被使用" });
+        return sendJson(res, 409, { error: tr("auth.taken") });
       }
 
-      const userId = await createUserWithAccounts(db, username, hashPassword(password));
+      const userId = await createUserWithAccounts(db, username, hashPassword(password), language);
       const cookie = await issueSessionCookie(userId, req);
 
       return sendJson(
@@ -222,7 +238,7 @@ export async function handleApiRequest(req, res, urlObj) {
       const password = String(body.password ?? "");
 
       if (!username || !password) {
-        return sendJson(res, 400, { error: "请输入用户名和密码" });
+        return sendJson(res, 400, { error: tr("auth.required") });
       }
 
       const forwarded =
@@ -233,7 +249,7 @@ export async function handleApiRequest(req, res, urlObj) {
       const rate = await checkLoginRateLimit(limitKey);
       if (!rate.allowed) {
         return sendJson(res, 429, {
-          error: `登录尝试过多，请在 ${rate.retryAfterSec} 秒后重试`,
+          error: tr("auth.rate", { seconds:rate.retryAfterSec }),
         });
       }
 
@@ -245,7 +261,7 @@ export async function handleApiRequest(req, res, urlObj) {
 
       if (!row || !verifyPassword(password, row.password_hash)) {
         await recordLoginFailure(limitKey);
-        return sendJson(res, 401, { error: "用户名或密码不正确" });
+        return sendJson(res, 401, { error: tr("auth.invalid") });
       }
 
       await clearLoginFailures(limitKey);
@@ -274,11 +290,11 @@ export async function handleApiRequest(req, res, urlObj) {
         : ua.includes("vercel-cron") || req.headers["x-internal-cron"] === "1";
 
       if (!authorized) {
-        return sendJson(res, 401, { error: "未授权的定时任务请求" });
+        return sendJson(res, 401, { error: problem("request.cron") });
       }
 
       const dateParam = searchParams.get("date") || undefined;
-      if (dateParam && !validDate(dateParam)) return sendJson(res, 400, { error: "无效的日期" });
+      if (dateParam && !validDate(dateParam)) return sendJson(res, 400, { error: problem("request.date") });
       const result = await runAutoDailySnapshots(dateParam);
       return sendJson(res, result.failed ? 503 : 200, { ok: !result.failed, ...result });
     }
@@ -289,17 +305,17 @@ export async function handleApiRequest(req, res, urlObj) {
     const versioned = method === "GET" && ["/api/dashboard","/api/pages","/api/sync/version"].includes(pathname);
     const user = await getUserFromRequest(req, versioned);
     if (!user) {
-      return sendJson(res, 401, { error: "登录会话已失效，请重新登录" });
+      return sendJson(res, 401, { error: tr("auth.expired") });
     }
     const expectedOwner = req.headers["x-ledger-owner"];
     if (expectedOwner !== undefined && expectedOwner !== String(user.id)) {
-      return sendJson(res, 401, { error: "账本已切换，请重新登录" });
+      return sendJson(res, 401, { error: tr("auth.switched") });
     }
     const rawKey = method === "POST" && String(req.headers["x-idempotency-key"] || "").trim();
     let keyedBody;
     if (rawKey && keyedCreates.has(pathname) && !(pathname === "/api/import" && searchParams.get("preview") === "1")) {
       keyedBody = await readJsonBody(req, pathname === "/api/import" ? MAX_RESTORE_BYTES : undefined);
-      if (!keyedBody || typeof keyedBody !== "object" || Array.isArray(keyedBody)) throw Error("请求内容无效");
+      if (!keyedBody || typeof keyedBody !== "object" || Array.isArray(keyedBody)) throw problem("request.body");
       const itemEvent = ["/api/wool-records", "/api/stockpile-items"].includes(pathname) && keyedBody.event_id;
       if (!itemEvent) {
         const prior = claimPost(req, res, user.id, pathname, rawKey, keyedBody);
@@ -321,13 +337,13 @@ export async function handleApiRequest(req, res, urlObj) {
     }
     if (pathname === "/api/review" && method === "GET") {
       const payload = await getDashboardPayload(user, undefined, "review");
-      const report = await buildReview(payload, searchParams.get("period"));
+      const report = await buildReview(payload, searchParams.get("period"), language);
       if (searchParams.get("format") !== "csv") return sendJson(res, 200, report);
       res.writeHead(200, {
         "Content-Type":"text/csv; charset=utf-8", "Cache-Control":"no-store",
         "Content-Disposition":`attachment; filename="review-${report.period}.csv"`,
       });
-      return res.end(reviewCsv(report));
+      return res.end(reviewCsv(report, language));
     }
 
     if (pathname === "/api/pages" && method === "GET") {
@@ -338,7 +354,7 @@ export async function handleApiRequest(req, res, urlObj) {
     // 5. 仪表盘聚合数据
     if (pathname === "/api/dashboard" && method === "GET") {
       const dateParam = searchParams.get("date") || undefined;
-      if (dateParam && !validDate(dateParam)) return sendJson(res, 400, { error: "无效的查询日期" });
+      if (dateParam && !validDate(dateParam)) return sendJson(res, 400, { error: problem("request.query") });
       const scope = searchParams.get("scope") || "full";
       // A concurrent change during the read must leave an older watermark.
       const version = user.ledgerVersion, today = getLocalDateString();
@@ -350,7 +366,7 @@ export async function handleApiRequest(req, res, urlObj) {
       }
       const payload = await getDashboardPayload(user, scope === "review" ? undefined : dateParam, scope, searchParams);
       payload.ledgerVersion = version;
-      if (scope === "review") payload.review = await buildReview(payload, searchParams.get("period"));
+      if (scope === "review") payload.review = await buildReview(payload, searchParams.get("period"), language);
       // Deleted IDs only travel in a complete backup, for replay protection.
       if (scope === "full") {
         for (const key of ["entryTemplates","woolRecords","stockpileItems"]) payload[key] = payload[key].filter(t => !t.deleted);
@@ -383,7 +399,7 @@ export async function handleApiRequest(req, res, urlObj) {
     if (pathname === "/api/transactions" && method === "GET") {
       const row = await (await getDb()).get("SELECT * FROM cash_transactions WHERE user_id=? AND transaction_id=?",
         [user.id,searchParams.get("id")]);
-      return row ? sendJson(res,200,row) : sendJson(res,404,{error:"原流水不存在"});
+      return row ? sendJson(res,200,row) : sendJson(res,404,{error:problem("request.entry")});
     }
     if (pathname === "/api/transactions" && ["POST", "DELETE"].includes(method)) {
       return sendJson(res, 200, await recordCash(user.id, await readJsonBody(req), method === "DELETE"));
@@ -399,7 +415,7 @@ export async function handleApiRequest(req, res, urlObj) {
       if (body.stockpile_valuation_mode !== undefined) {
         const mode = body.stockpile_valuation_mode;
         if (mode !== "cost" && mode !== "market") {
-          return sendJson(res, 400, { error: "无效的囤货统计口径" });
+          return sendJson(res, 400, { error: problem("settings.inventory") });
         }
         statements.push(...await valuationStatements(db, user.id, mode));
       }
@@ -415,13 +431,13 @@ export async function handleApiRequest(req, res, urlObj) {
         const currentPassword = String(body.currentPassword ?? "");
         const newPassword = String(body.newPassword ?? "");
         if (newPassword.length < 8 || newPassword.length > 128) {
-          return sendJson(res, 400, { error: "新密码长度需在 8 到 128 个字符之间" });
+          return sendJson(res, 400, { error: tr("auth.newLength") });
         }
         const row = await db.get("SELECT password_hash FROM users WHERE id = ?", [
           user.id,
         ]);
         if (!row || !verifyPassword(currentPassword, row.password_hash)) {
-          return sendJson(res, 400, { error: "当前原密码不正确" });
+          return sendJson(res, 400, { error: tr("auth.currentWrong") });
         }
         // The previously verified value must still match when the transaction runs.
         statements.push({
@@ -457,7 +473,7 @@ export async function handleApiRequest(req, res, urlObj) {
         }
         const rawLimit = String(body.credit_limit_yuan ?? "").trim();
         if (rawLimit === "") {
-          throw new Error("请填写信用卡的授权额度");
+          throw problem("account.limit");
         }
         const creditLimitCents = yuanToCents(rawLimit, false);
         const rawRem =
@@ -475,23 +491,23 @@ export async function handleApiRequest(req, res, urlObj) {
           const remainingLimitCents = Math.max(0, creditLimitCents - currentDebtCents);
           return { creditLimitCents, remainingLimitCents, currentDebtCents };
         }
-        throw new Error("请填写信用卡的剩余额度");
+        throw problem("account.available");
       };
 
       if (method === "POST") {
         const body = keyedBody ?? await readJsonBody(req);
         const category = body.category;
         if (!VALID_CREDIT_CATEGORIES.includes(category)) {
-          return sendJson(res, 400, { error: "无效的信用账户类型" });
+          return sendJson(res, 400, { error: problem("account.creditType") });
         }
         const bankOrPlatform = String(body.bank_or_platform ?? "").trim();
         const cardAlias = String(body.card_alias ?? "").trim();
         if (!bankOrPlatform) {
-          return sendJson(res, 400, { error: "请填写银行或平台名称" });
+          return sendJson(res, 400, { error: problem("account.bank") });
         }
         if (containsFullCardNumber(bankOrPlatform) || containsFullCardNumber(cardAlias)) {
           return sendJson(res, 400, {
-            error: "隐私安全限制：请勿填写完整卡号（仅需记录卡片简称或后四位尾号）",
+            error: problem("account.card"),
           });
         }
         const { creditLimitCents, remainingLimitCents, currentDebtCents } =
@@ -518,29 +534,29 @@ export async function handleApiRequest(req, res, urlObj) {
       if (method === "PUT") {
         const body = await readJsonBody(req);
         const id = Number(body.id);
-        if (!id) return sendJson(res, 400, { error: "缺少账户 ID" });
+        if (!id) return sendJson(res, 400, { error: problem("account.id") });
         const category = body.category;
         if (!VALID_CREDIT_CATEGORIES.includes(category)) {
-          return sendJson(res, 400, { error: "无效的信用账户类型" });
+          return sendJson(res, 400, { error: problem("account.creditType") });
         }
         const bankOrPlatform = String(body.bank_or_platform ?? "").trim();
         const cardAlias = String(body.card_alias ?? "").trim();
         if (!bankOrPlatform) {
-          return sendJson(res, 400, { error: "请填写银行或平台名称" });
+          return sendJson(res, 400, { error: problem("account.bank") });
         }
         if (containsFullCardNumber(bankOrPlatform) || containsFullCardNumber(cardAlias)) {
           return sendJson(res, 400, {
-            error: "隐私安全限制：请勿填写完整卡号（仅需记录卡片简称或后四位尾号）",
+            error: problem("account.card"),
           });
         }
         const { creditLimitCents, remainingLimitCents, currentDebtCents } =
           resolveCreditAmounts(category, body);
 
         const current = await db.get("SELECT * FROM credit_accounts WHERE id = ? AND user_id = ?", [id, user.id]);
-        if (!current || (body.revision ?? 0) !== current.revision) return sendJson(res, 409, { error: "信用账户已变更，请刷新后核对欠款" });
+        if (!current || (body.revision ?? 0) !== current.revision) return sendJson(res, 409, { error: problem("account.debt") });
         if (current.ledger_since && (category !== current.category || creditLimitCents !== current.credit_limit_cents ||
             remainingLimitCents !== current.remaining_limit_cents || currentDebtCents !== current.current_debt_cents)) {
-          throw new Error("流水账户请通过盘点、记账或撤销调整欠款");
+          throw problem("account.adjust");
         }
         const r = await db.run(
           `UPDATE credit_accounts
@@ -560,21 +576,21 @@ export async function handleApiRequest(req, res, urlObj) {
           ]
         );
         if (r.changes === 0) {
-          if (body.revision !== undefined) return sendJson(res, 409, { error: "信用账户已变更，请刷新后核对欠款" });
-          return sendJson(res, 404, { error: "账户不存在或无权限操作" });
+          if (body.revision !== undefined) return sendJson(res, 409, { error: problem("account.debt") });
+          return sendJson(res, 404, { error: problem("account.missing") });
         }
         return sendJson(res, 200, { ok: true });
       }
 
       if (method === "DELETE") {
         const id = Number(searchParams.get("id"));
-        if (!id) return sendJson(res, 400, { error: "缺少账户 ID" });
+        if (!id) return sendJson(res, 400, { error: problem("account.id") });
         if (await db.get("SELECT id FROM credit_accounts WHERE id = ? AND user_id = ? AND ledger_since IS NOT NULL", [id, user.id])) {
-          throw new Error("已开启流水的信用账户不能直接删除");
+          throw problem("account.trackedCredit");
         }
         if (await db.get("SELECT plan_id FROM bill_plans WHERE credit_id = ? AND user_id = ?", [id, user.id]) ||
             await db.get("SELECT rule_id FROM recurring_rules WHERE credit_id = ? AND user_id = ?", [id, user.id])) {
-          throw new Error("此账户已关联账单，不能直接删除");
+          throw problem("account.bill");
         }
         const revision = searchParams.get("revision");
         const r = await db.run(
@@ -582,8 +598,8 @@ export async function handleApiRequest(req, res, urlObj) {
           [id, user.id, Number(revision)]
         );
         if (r.changes === 0) {
-          if (revision !== null) return sendJson(res, 409, { error: "信用账户已变更，请刷新后核对欠款" });
-          return sendJson(res, 404, { error: "账户不存在或无权限操作" });
+          if (revision !== null) return sendJson(res, 409, { error: problem("account.debt") });
+          return sendJson(res, 404, { error: problem("account.missing") });
         }
         return sendJson(res, 200, { ok: true });
       }
@@ -597,15 +613,15 @@ export async function handleApiRequest(req, res, urlObj) {
       if (method === "POST" || method === "PUT") {
         const body = keyedBody ?? await readJsonBody(req);
         const { category } = body, id = Number(body.id);
-        if (!VALID_FUND_CATEGORIES.includes(category)) throw new Error("无效的资金账户类型");
+        if (!VALID_FUND_CATEGORIES.includes(category)) throw problem("account.type");
         const name = String(body.name ?? "").trim();
-        if (!name) throw new Error("请填写账户名称");
-        if (containsFullCardNumber(name)) throw new Error("隐私安全限制：请勿在名称中填写完整银行卡号");
+        if (!name) throw problem("account.name");
+        if (containsFullCardNumber(name)) throw problem("account.private");
         const invested = category === "stock" || category === "fund";
         const existing = method === "PUT" ? await db.get("SELECT * FROM fund_accounts WHERE id=? AND user_id=?", [id, user.id]) : null;
-        if (method === "PUT" && !id) throw new Error("缺少账户 ID");
-        if (method === "PUT" && !existing) return sendJson(res, 404, { error: "账户不存在或无权限操作" });
-        const changed = () => sendJson(res, 409, { error: "资金账户已变更，请刷新后核对余额" });
+        if (method === "PUT" && !id) throw problem("account.id");
+        if (method === "PUT" && !existing) return sendJson(res, 404, { error: problem("account.missing") });
+        const changed = () => sendJson(res, 409, { error: problem("account.balance") });
         if (existing && body.revision !== undefined && body.revision !== existing.revision) return changed();
         const tracked = existing?.investment_since;
         const raw = invested ? String(body.ticker ?? (tracked ? existing.ticker : "")).trim() : "";
@@ -615,21 +631,21 @@ export async function handleApiRequest(req, res, urlObj) {
           if (category !== existing.category || body.revision !== existing.revision ||
               (body.balance_yuan != null && yuanToCents(body.balance_yuan) !== existing.balance_cents) ||
               (body.shares != null && fixed(body.shares) !== existing.shares_micros)) return changed();
-          if ((existing.ticker && existing.ticker !== ticker) || (auto && !ticker)) throw new Error("请核对持仓代码，已绑定的标的不能更换");
+          if ((existing.ticker && existing.ticker !== ticker) || (auto && !ticker)) throw problem("account.ticker");
           const r = await db.run(`UPDATE fund_accounts SET name=?, auto_sync=?, ticker=?, revision=revision+1
             WHERE id=? AND user_id=? AND revision=?`, [name, auto, ticker, id, user.id, existing.revision]);
           return r.changes ? sendJson(res, 200, { ok: true }) : changed();
         }
         let balance = yuanToCents(body.balance_yuan, false);
         if (existing?.ledger_since && (invested || balance !== existing.balance_cents)) {
-          throw new Error("流水账户请通过收支或撤销调整余额，不能改为投资账户");
+          throw problem("account.tracked");
         }
         if (existing?.revision && body.revision === undefined) return changed();
         if (existing && invested && await db.get("SELECT payment_id FROM bill_payments WHERE user_id=? AND fund_id=?", [user.id,id])) {
-          throw new Error("已关联收付款的现金账户不能改为投资账户");
+          throw problem("account.payment");
         }
         const units = invested ? fixed(body.shares || 0) : 0;
-        if (auto && (!ticker || !units)) throw new Error("开启自动行情同步需要填写有效的 6 位代码和大于 0 的持仓股数/份额");
+        if (auto && (!ticker || !units)) throw problem("account.auto");
         let quote = null;
         if (auto && body.sync_now !== false) {
           quote = await lookupMarketQuote(category, ticker).catch(() => null);
@@ -638,7 +654,7 @@ export async function handleApiRequest(req, res, urlObj) {
           if (quote && existing?.ticker === ticker && existing.price_kind !== "manual" &&
               (existing.price_day > quote.quoteTime.slice(0,10) ||
               (existing.price_day === quote.quoteTime.slice(0,10) && existing.price_kind === "confirmed" && quote.estimated))) {
-            throw new Error("行情早于当前记录或已有确认净值，请核对后重试");
+            throw problem("account.stale");
           }
         }
         const val = quote && computeHoldingValuation(decimal(units), quote);
@@ -663,12 +679,12 @@ export async function handleApiRequest(req, res, urlObj) {
 
       if (method === "DELETE") {
         const id = Number(searchParams.get("id"));
-        if (!id) return sendJson(res, 400, { error: "缺少账户 ID" });
+        if (!id) return sendJson(res, 400, { error: problem("account.id") });
         if (await db.get("SELECT id FROM fund_accounts WHERE user_id = ? AND id = ? AND (ledger_since IS NOT NULL OR investment_since IS NOT NULL)", [user.id, id])) {
-          throw new Error("已开启流水的账户须保留期初和收支记录，不能直接删除");
+          throw problem("account.delete");
         }
         if (await db.get("SELECT payment_id FROM bill_payments WHERE fund_id = ? AND user_id = ?", [id, user.id])) {
-          throw new Error("此账户已关联收付款记录，不能直接删除");
+          throw problem("account.linked");
         }
         const revision = searchParams.get("revision");
         const r = await db.run(
@@ -676,8 +692,8 @@ export async function handleApiRequest(req, res, urlObj) {
           [id, user.id, Number(revision)]
         );
         if (r.changes === 0) {
-          if (revision !== null) return sendJson(res, 409, { error: "资金账户已变更，请刷新后核对余额" });
-          return sendJson(res, 404, { error: "账户不存在或无权限操作" });
+          if (revision !== null) return sendJson(res, 409, { error: problem("account.balance") });
+          return sendJson(res, 404, { error: problem("account.missing") });
         }
         return sendJson(res, 200, { ok: true });
       }
@@ -688,14 +704,14 @@ export async function handleApiRequest(req, res, urlObj) {
       const body = keyedBody ?? await readJsonBody(req);
       const category = body.category === "stock" ? "stock" : body.category === "fund" ? "fund" : "";
       if (!category) {
-        return sendJson(res, 400, { error: "批量导入仅支持股票/ETF（stock）或支付宝基金（fund）" });
+        return sendJson(res, 400, { error: problem("market.batchType") });
       }
       const rawItems = Array.isArray(body.items) ? body.items : [];
       if (rawItems.length === 0) {
-        return sendJson(res, 400, { error: "请至少输入一条有效持仓（格式：代码 份额）" });
+        return sendJson(res, 400, { error: problem("market.batch") });
       }
       if (rawItems.length > 50) {
-        return sendJson(res, 400, { error: "单次最多批量导入 50 只标的" });
+        return sendJson(res, 400, { error: problem("market.count") });
       }
 
       const parsed = [];
@@ -705,7 +721,7 @@ export async function handleApiRequest(req, res, urlObj) {
         const shares = Number(item.shares);
         const customName = String(item.name ?? "").trim();
         if (!rawCode || !Number.isFinite(shares) || shares <= 0) {
-          failed.push({ ticker: rawCode || "(空)", reason: "代码无效或份额需大于 0" });
+          failed.push({ ticker: rawCode, reason: problem("market.units") });
           continue;
         }
         try {
@@ -715,7 +731,7 @@ export async function handleApiRequest(req, res, urlObj) {
               : normalizeFundCode(rawCode);
           parsed.push({ rawCode, key, shares, units: fixed(item.shares), customName });
         } catch (err) {
-          failed.push({ ticker: rawCode, reason: err.message });
+          failed.push({ ticker: rawCode, reason: err });
         }
       }
 
@@ -738,13 +754,13 @@ export async function handleApiRequest(req, res, urlObj) {
         const q = validDate(day) && day <= now.slice(0,10) ? candidate : null;
         const isOldBj = q && q.isStale && q.staleReason.includes("920xxx");
         if (isOldBj) {
-          failed.push({ ticker: p.rawCode, reason: q.staleReason });
+          failed.push({ ticker: p.rawCode, reason: problem("market.migrated") });
           continue;
         }
         const val = q ? computeHoldingValuation(decimal(p.units), q) : { balanceCents: 0, dailyPnlCents: 0, navMicros: 0, changePct: 0 };
         const finalName = p.customName || q?.name || p.key.toUpperCase();
         if (containsFullCardNumber(finalName)) {
-          failed.push({ ticker: p.rawCode, reason: "名称包含疑似银行卡号" });
+          failed.push({ ticker: p.rawCode, reason: problem("market.card") });
           continue;
         }
         stmts.push({
@@ -795,13 +811,16 @@ export async function handleApiRequest(req, res, urlObj) {
       const category = searchParams.get("category") || "stock";
       const code = searchParams.get("code") || "";
       const quote = await lookupMarketQuote(category, code);
-      return sendJson(res, 200, { ok: true, quote });
+      return sendJson(res, 200, { ok: true, quote: { ...quote,
+        sourceLabel: quoteText(quote.sourceLabel, language),
+        staleReason: quoteText(quote.staleReason, language),
+      } });
     }
 
     if (pathname === "/api/market/sync" && method === "POST") {
       const body = await readJsonBody(req);
       const result = await syncUserMarketAccounts(user.id, {
-        skipCache: Boolean(body.force), revisions: body.revisions,
+        skipCache: Boolean(body.force), revisions: body.revisions, language,
       });
       return sendJson(res, 200, { ok: true, ...result });
     }
@@ -824,15 +843,15 @@ export async function handleApiRequest(req, res, urlObj) {
         const body = keyedBody ?? await readJsonBody(req);
         const expenseDate = String(body.expense_date ?? "").trim();
         if (!validDate(expenseDate)) {
-          return sendJson(res, 400, { error: "请选择有效的消费日期" });
+          return sendJson(res, 400, { error: problem("expense.date") });
         }
         const category = body.category;
         if (!VALID_EXPENSE_CATEGORIES.includes(category)) {
-          return sendJson(res, 400, { error: "无效的消费分类" });
+          return sendJson(res, 400, { error: problem("cash.category") });
         }
         const amountCents = yuanToCents(body.amount_yuan, false);
         if (amountCents <= 0) {
-          return sendJson(res, 400, { error: "消费金额需大于 0" });
+          return sendJson(res, 400, { error: problem("expense.amount") });
         }
         const isLarge = body.is_large ? 1 : 0;
         const note = String(body.note ?? "").trim();
@@ -849,18 +868,18 @@ export async function handleApiRequest(req, res, urlObj) {
       if (method === "PUT") {
         const body = await readJsonBody(req);
         const id = Number(body.id);
-        if (!id) return sendJson(res, 400, { error: "缺少消费记录 ID" });
+        if (!id) return sendJson(res, 400, { error: problem("expense.id") });
         const expenseDate = String(body.expense_date ?? "").trim();
         if (!validDate(expenseDate)) {
-          return sendJson(res, 400, { error: "请选择有效的消费日期" });
+          return sendJson(res, 400, { error: problem("expense.date") });
         }
         const category = body.category;
         if (!VALID_EXPENSE_CATEGORIES.includes(category)) {
-          return sendJson(res, 400, { error: "无效的消费分类" });
+          return sendJson(res, 400, { error: problem("cash.category") });
         }
         const amountCents = yuanToCents(body.amount_yuan, false);
         if (amountCents <= 0) {
-          return sendJson(res, 400, { error: "消费金额需大于 0" });
+          return sendJson(res, 400, { error: problem("expense.amount") });
         }
         const isLarge = body.is_large ? 1 : 0;
         const note = String(body.note ?? "").trim();
@@ -872,20 +891,20 @@ export async function handleApiRequest(req, res, urlObj) {
           [expenseDate, category, amountCents, isLarge, note, id, user.id]
         );
         if (r.changes === 0) {
-          return sendJson(res, 404, { error: "记录不存在或无权限操作" });
+          return sendJson(res, 404, { error: problem("request.missing") });
         }
         return sendJson(res, 200, { ok: true });
       }
 
       if (method === "DELETE") {
         const id = Number(searchParams.get("id"));
-        if (!id) return sendJson(res, 400, { error: "缺少记录 ID" });
+        if (!id) return sendJson(res, 400, { error: problem("request.id") });
         const r = await db.run(
           "DELETE FROM daily_expenses WHERE id = ? AND user_id = ? AND bill_payment_id IS NULL AND transaction_id IS NULL",
           [id, user.id]
         );
         if (r.changes === 0) {
-          return sendJson(res, 404, { error: "记录不存在或无权限操作" });
+          return sendJson(res, 404, { error: problem("request.missing") });
         }
         return sendJson(res, 200, { ok: true });
       }
@@ -897,7 +916,7 @@ export async function handleApiRequest(req, res, urlObj) {
       const snap = await db.get("SELECT * FROM daily_snapshots WHERE user_id = ? AND id = ?", [
         user.id, Number(searchParams.get("id")) || 0,
       ]);
-      if (!snap) return sendJson(res, 404, { error: "快照不存在或已被删除" });
+      if (!snap) return sendJson(res, 404, { error: problem("archive.missing") });
       return sendJson(res, 200, (await revised(db,user.id,[snap]))[0]);
     }
 
@@ -906,19 +925,19 @@ export async function handleApiRequest(req, res, urlObj) {
         const body = await readJsonBody(req);
         const snapshotDate = String(body.snapshot_date || getLocalDateString()).trim();
         if (!validDate(snapshotDate)) {
-          return sendJson(res, 400, { error: "无效的快照日期" });
+          return sendJson(res, 400, { error: problem("archive.date") });
         }
         const note = String(body.note ?? "").trim();
-        if (body.origin != null && !["copy","backfill"].includes(body.origin)) throw Error("请选择复制或补录");
+        if (body.origin != null && !["copy","backfill"].includes(body.origin)) throw problem("archive.source");
         const saved = await captureSnapshotForDate(user, snapshotDate, note, { ...body, isAuto:false });
         return sendJson(res, 200, { ok: true, deduplicated:!saved });
       }
 
       if (method === "DELETE") {
         const id = Number(searchParams.get("id"));
-        if (!id) return sendJson(res, 400, { error: "缺少快照 ID" });
+        if (!id) return sendJson(res, 400, { error: problem("archive.snapshot") });
         const db = await getDb();
-        if (!await removeSnapshot(db,user.id,id)) return sendJson(res,404,{error:"快照不存在或无权限操作"});
+        if (!await removeSnapshot(db,user.id,id)) return sendJson(res,404,{error:problem("archive.denied")});
         return sendJson(res, 200, { ok: true });
       }
     }
@@ -937,7 +956,7 @@ export async function handleApiRequest(req, res, urlObj) {
       if (format === "rollback") {
         const db = await getDb();
         const point = await db.get("SELECT * FROM restore_points WHERE user_id = ?", [user.id]);
-        if (!point) return sendJson(res, 404, { error: "还没有恢复前的副本" });
+        if (!point) return sendJson(res, 404, { error: problem("restore.empty") });
         return sendJson(res, 200, unpackBackup(point.backup_gzip), {
           "Content-Disposition": `attachment; filename="ledger-before-${point.created_at.slice(0, 10)}.json"`,
         });
@@ -946,24 +965,24 @@ export async function handleApiRequest(req, res, urlObj) {
         const db = await getDb();
         // Materialize pending cycles before taking the export watermark.
         await ensureRecurring(db, user.id);
-        const { payload } = await readExportSnapshot(db, user, "账本已变化，请重新导出 CSV");
+        const { payload } = await readExportSnapshot(db, user, "archive.export");
         const lines = [];
-        lines.push("# 每日资产快照");
+        lines.push(tr("csv.dailySnapshots"));
         lines.push(
           [
-            "日期",
-            "当日净资产(元)",
-            "较前次变化(元)",
-            "对比日期",
-            "资金总额(元)",
-            "负债总额(元)",
-            "囤货计入金额(元)",
-            "囤货统计口径",
-            "当日投资盈亏(元)[独立展示]",
-            "当日消费支出(元)[独立展示]",
-            "当日羊毛结余(元)[独立展示]",
-            "快照来源","更新次数","归档收入(元)",
-            "备注",
+            tr("report.date"),
+            tr("csv.netWorthCny"),
+            tr("csv.changeCny"),
+            tr("csv.comparisonDate"),
+            tr("csv.totalFundsCny"),
+            tr("csv.totalDebtCny"),
+            tr("csv.inventoryIncludedCny"),
+            tr("csv.inventoryBasis"),
+            tr("csv.dailyInvestmentReturnCnyReference"),
+            tr("csv.dailySpendingCnyReference"),
+            tr("csv.dailyNetRewardsCnyReference"),
+            tr("csv.snapshotSource"),tr("csv.updates"),tr("csv.incomeAtSnapshotCny"),
+            tr("forms.note"),
           ].join(",")
         );
         for (const s of payload.snapshots) {
@@ -978,19 +997,20 @@ export async function handleApiRequest(req, res, urlObj) {
               centsToYuanString(s.total_funds_cents),
               centsToYuanString(s.total_debt_cents),
               centsToYuanString(s.stockpile_value_cents),
-              s.stockpile_mode_used === "market" ? "当前估值" : "成本价",
+              s.stockpile_mode_used === "market" ? tr("overview.currentValue") : tr("overview.cost"),
               s.origin === "backfill" ? "" : centsToYuanString(s.daily_investment_pnl_cents),
               centsToYuanString(s.daily_expense_cents ?? 0),
               centsToYuanString(s.wool_daily_balance_cents),
-              originNames[s.origin],s.revision,s.daily_income_cents == null ? "" : centsToYuanString(s.daily_income_cents),
+              { checkin: tr("forms.verifiedBalances"), copy: tr("forms.currentBalancesCopied"),
+                backfill: tr("forms.backdated"), unknown: tr("forms.unknownSource") }[s.origin],s.revision,s.daily_income_cents == null ? "" : centsToYuanString(s.daily_income_cents),
               csvEscape(s.note),
             ].join(",")
           );
         }
 
         lines.push("");
-        lines.push("# 资金与理财账户");
-        lines.push(["类型", "账户名称", "当前余额(元)", "当日盈亏(元)", "流水生效日", "期初余额(元)"].join(","));
+        lines.push(tr("csv.fundsAndInvestments"));
+        lines.push([tr("forms.type"), tr("forms.accountName"), tr("csv.currentBalanceCny"), tr("csv.dailyReturnCny"), tr("csv.postingStart"), tr("csv.openingBalanceCny")].join(","));
         for (const f of payload.fundAccounts) {
           lines.push(
             [
@@ -1006,15 +1026,15 @@ export async function handleApiRequest(req, res, urlObj) {
         }
 
         lines.push("");
-        lines.push("# 信用付与负债账户");
+        lines.push(tr("csv.creditAndDebtAccounts"));
         lines.push(
           [
-            "类型",
-            "银行/平台",
-            "备注",
-            "授权额度(元)[仅展示]",
-            "剩余额度(元)[仅展示]",
-            "当前总欠款(元)", "溢缴款(元)", "流水生效日", "期初欠款(元)",
+            tr("forms.type"),
+            tr("csv.bankOrProvider"),
+            tr("forms.note"),
+            tr("csv.creditLimitCnyDisplayOnly"),
+            tr("csv.availableCreditCnyDisplayOnly"),
+            tr("csv.currentDebtCny"), tr("csv.overpaymentCny"), tr("csv.postingStart"), tr("csv.openingDebtCny"),
           ].join(",")
         );
         for (const c of payload.creditAccounts) {
@@ -1034,84 +1054,84 @@ export async function handleApiRequest(req, res, urlObj) {
         }
 
         lines.push("");
-        lines.push("# 优惠权益（节省仅统计，关联返现进入现金账户）",
-          "编号,领取或原记录日,到期日,兑现日,兑现方式,项目,类型,状态,成本,面值,节省或实收,净额,备注");
+        lines.push(tr("csv.rewardsSavingsAreStatisticalOnly"),
+          tr("csv.idReceivedOrOriginalDate"));
         for (const w of payload.woolRecords.filter(w => !w.deleted)) {
           lines.push([w.item_key,w.record_date,w.expires_on,w.redeemed_on,w.benefit_kind,w.item_name,w.type,w.effective_status,
             ...[w.cost_cents,w.face_value_cents,w.actual_income_cents,w.effective_pnl_cents].map(centsToYuanString),w.note].map(csvEscape).join(","));
         }
-        lines.push("", "# 囤货清单", "批次,物品,入库日,到期日,用途,剩余数量,单位,成本单价,估值单价,成本合计,估值合计,备注");
+        lines.push("", tr("csv.inventory"), tr("csv.batchItemReceivedExpiryUse"));
         for (const item of payload.stockpileItems.filter(r => !r.deleted)) {
           const { cost, market } = stockTotals([item]);
           lines.push([item.item_key,item.name,item.received_on,item.expires_on,item.purpose,item.quantity,item.unit,
             ...[item.cost_unit_price_cents,item.current_unit_price_cents,cost,market].map(centsToYuanString),item.note].map(csvEscape).join(","));
         }
-        lines.push("", "# 权益和库存流水", "编号,关联项目,日期,操作,数量,金额,成本,现金账户编号,撤销日,备注");
+        lines.push("", tr("csv.rewardAndInventoryActivity"), tr("csv.idRelatedItemDateAction"));
         for (const e of payload.itemEvents) lines.push([e.event_id,e.item_key,e.posted_on,e.kind,decimal(e.units),
           centsToYuanString(e.amount_cents),centsToYuanString(e.basis_cents),e.cash_id,e.reversed_on,e.note].map(csvEscape).join(","));
-        lines.push("", "# 估值口径变动", "切换时间,新口径,库存成本,当时估值,净资产变动");
+        lines.push("", tr("csv.valuationChanges"), tr("csv.changedAtNewBasisInventory"));
         for (const v of payload.valuationChanges) lines.push([v.changed_at,v.mode,
           ...[v.cost_cents,v.market_cents,v.delta_cents].map(centsToYuanString)].map(csvEscape).join(","));
 
-        lines.push("", "# 每日消费记录（独立展示，不二次扣减净资产）",
-          "日期,分类,金额(元),是否大额/偶发,备注,账单收付编号,流水编号");
+        lines.push("", tr("csv.dailyExpensesShownSeparatelyDo"),
+          tr("csv.dateCategoryAmountCnyLarge"));
         for (const exp of payload.expenseRecords) {
           lines.push([exp.expense_date, exp.category, centsToYuanString(exp.amount_cents),
-            exp.is_large ? "是" : "否", exp.note, exp.bill_payment_id, exp.transaction_id].map(csvEscape).join(","));
+            exp.is_large ? tr("csv.yes") : tr("csv.no"), exp.note, exp.bill_payment_id, exp.transaction_id].map(csvEscape).join(","));
         }
-        lines.push("", "# 收支流水（消费与上表按流水编号关联，勿重复累计）");
-        lines.push(["流水编号", "日期", "类型", "金额(元)", "余额处理", "账户", "撤销日", "账单收付编号", "备注", "转入账户", "信用账户", "原消费编号", "盘点认领", "账面(元)", "实盘(元)"].join(","));
+        lines.push("", tr("csv.transactionsMatchExpensesByTransaction"));
+        lines.push([tr("csv.transactionId"), tr("report.date"), tr("forms.type"), tr("csv.amountCny"), tr("entry.balanceHandling"), tr("short.accounts"), tr("csv.reversed"), tr("csv.billPaymentId"), tr("forms.note"), tr("entry.toAccount"), tr("forms.creditAccount"), tr("csv.originalExpenseId"), tr("csv.reconciliation"), tr("csv.recordedCny"), tr("csv.actualCny")].join(","));
         const names = new Map(payload.fundAccounts.map(f => [f.id, f.name]));
         const credits = new Map(payload.creditAccounts.map(c => [c.id, [c.bank_or_platform, c.card_alias].filter(Boolean).join(" · ")]));
         for (const tx of payload.cashTransactions) {
-          lines.push([tx.transaction_id, tx.posted_on, { expense: "支出", income: "收入", repayment: "还款", transfer: "转账", refund: "退款", adjustment: "余额调整" }[tx.kind],
-            centsToYuanString(tx.amount_cents), tx.mode === "stats" ? "仅统计" : "同步账户",
+          lines.push([tx.transaction_id, tx.posted_on, { expense: tr("expenses.spending"), income: tr("cash.income"), repayment: tr("bills.repay"), transfer: tr("cash.transferLabel"), refund: tr("cash.refund"), adjustment: tr("cash.adjustment") }[tx.kind],
+            centsToYuanString(tx.amount_cents), tx.mode === "stats" ? tr("review.stats") : tr("csv.postedToAccount"),
             names.get(tx.fund_id), tx.reversed_on, tx.bill_payment_id, tx.note,
             names.get(tx.to_fund_id), credits.get(tx.credit_id), tx.original_id,
-            { missing: "遗漏流水", adjustment: "余额调整" }[tx.claim],
+            { missing: tr("forms.missingTransaction"), adjustment: tr("cash.adjustment") }[tx.claim],
             tx.claim ? centsToYuanString(tx.before_cents) : "", tx.claim ? centsToYuanString(tx.observed_cents) : ""].map(csvEscape).join(","));
         }
 
-        lines.push("", "# 投资交易与报价", "编号,账户,交易日,类型,份额,单价,金额或期初现金,手续费,期初持仓成本,期初市值,关联账户,来源,报价时间,登记时间,撤销日,备注");
+        lines.push("", tr("csv.tradesAndQuotes"), tr("csv.idAccountTradeDateType"));
         for (const e of payload.investmentEvents) {
           lines.push([e.event_id,names.get(e.fund_id),e.trade_day,e.kind,decimal(e.units),decimal(e.price,4),
             centsToYuanString(e.amount_cents),centsToYuanString(e.fee_cents),centsToYuanString(e.basis_cents),
             centsToYuanString(e.position_cents),names.get(e.cash_id),e.source,e.quote_time,e.created_at,e.reversed_on,e.note].map(csvEscape).join(","));
         }
-        lines.push("", "# 投资核算", "账户,证券现金,持仓市值,持仓成本,已实现,未实现,累计收益");
+        lines.push("", tr("csv.investmentPerformance"), tr("csv.accountBrokerageCashMarketValue"));
         for (const b of payload.portfolios) lines.push([csvEscape(names.get(b.fund_id)),
           ...[b.cash,b.value,b.cost,b.realized,b.unrealized,b.total].map(centsToYuanString)].join(","));
 
-        lines.push("", "# 每月计划（待办，不是实际流水）");
-        lines.push("周期编号,名称,类型,每期金额(元),信用账户,首月,到期日,账单日,提前提醒天数,结束日,停止日");
+        lines.push("", tr("csv.recurringPlansScheduledOnly"));
+        lines.push(tr("csv.ruleIdNameTypeAmount"));
         for (const r of payload.recurringRules) {
-          lines.push([r.rule_id, r.title, { fixed: "固定支出", income: "预计收入", credit: "信用还款" }[r.kind],
+          lines.push([r.rule_id, r.title, { fixed: tr("planlabels.fixed"), income: tr("planlabels.income"), credit: tr("cash.repayment") }[r.kind],
             centsToYuanString(r.amount_cents), credits.get(r.credit_id), r.first_month, r.due_day, r.statement_day,
             r.remind_days, r.end_date, r.stopped_on].map(csvEscape).join(","));
         }
-        lines.push("", "# 周期明细", "周期编号,月份,状态,计划编号,事项,到期日,出账日,计划金额(元),已结算(元)");
+        lines.push("", tr("csv.scheduledOccurrences"), tr("csv.ruleIdMonthStatusPlan"));
         const byPlan = new Map(payload.billPlans.map(p => [p.plan_id, p]));
         for (const c of payload.billCycles) {
           const b = byPlan.get(c.plan_id);
-          lines.push([c.rule_id, c.cycle_month, !b ? "跳过" : c.customized ? "单期调整" : "按周期",
+          lines.push([c.rule_id, c.cycle_month, !b ? tr("forms.skipLabel") : c.customized ? tr("csv.adjusted") : tr("csv.scheduled"),
             c.plan_id, b?.title, b?.due_date, b?.statement_date, b && centsToYuanString(b.amount_cents),
             b && centsToYuanString(b.paid_cents)].map(csvEscape).join(","));
         }
-        lines.push("", "# 常用模板（仅预填）", "名称,类型,金额(元),分类,账户,大额,备注");
+        lines.push("", tr("csv.presetsPrefillOnly"), tr("csv.nameTypeAmountCnyCategory"));
         for (const t of payload.entryTemplates.filter(t => !t.deleted)) {
-          lines.push([t.title, t.kind === "income" ? "收入" : "支出", centsToYuanString(t.amount_cents), t.category,
-            names.get(t.fund_id) || credits.get(t.credit_id) || "仅统计", t.is_large ? "是" : "否", t.note].map(csvEscape).join(","));
+          lines.push([t.title, t.kind === "income" ? tr("cash.income") : tr("expenses.spending"), centsToYuanString(t.amount_cents), t.category,
+            names.get(t.fund_id) || credits.get(t.credit_id) || tr("review.stats"), t.is_large ? tr("csv.yes") : tr("csv.no"), t.note].map(csvEscape).join(","));
         }
-        lines.push("", "# 账单导入批次", "批次编号,来源,导入时间,笔数,撤销日期");
+        lines.push("", tr("csv.statementImports"), tr("csv.batchIdSourceImportedCount"));
         for (const b of payload.statementBatches) {
-          lines.push([b.batch_id, { wechat: "微信", alipay: "支付宝", bank: "银行" }[b.source],
+          lines.push([b.batch_id, { wechat: tr("csv.wechat"), alipay: tr("statement.alipay"), bank: tr("statement.bank") }[b.source],
             b.created_at, b.row_count, b.reversed_on].map(csvEscape).join(","));
         }
-        lines.push("", "# 导入明细", "批次编号,原始行号,流水编号");
+        lines.push("", tr("csv.importedRows"), tr("csv.batchIdOriginalRowNumber"));
         for (const r of payload.statementRows) lines.push([r.batch_id, r.line_no, r.transaction_id].map(csvEscape).join(","));
-        lines.push("", "财务目标", "期间,净资产目标（元）,收支结余目标（元）");
+        lines.push("", tr("goals.financialGoals"), tr("csv.periodNetWorthGoalCny"));
         for (const g of payload.reviewGoals) lines.push([g.period,centsToYuanString(g.worth_cents),centsToYuanString(g.surplus_cents)].join(","));
-        lines.push("", "主页设置", "精简视图,隐藏卡片", [payload.homeLayout.compact ? "是" : "否",payload.homeLayout.hidden.join(" / ")].map(csvEscape).join(","));
+        lines.push("", tr("forms.homeSettings"), tr("csv.compactViewHiddenCards"), [payload.homeLayout.compact ? tr("csv.yes") : tr("csv.no"),payload.homeLayout.hidden.join(" / ")].map(csvEscape).join(","));
         const csvContent = "\uFEFF" + lines.join("\r\n");
         res.writeHead(200, {
           "Content-Type": "text/csv; charset=utf-8",
@@ -1137,9 +1157,8 @@ export async function handleApiRequest(req, res, urlObj) {
       return sendJson(res, 200, await importBackup(await getDb(), user, action, input, direct));
     }
 
-    return sendJson(res, 404, { error: "未找到对应的 API 接口" });
+    return sendJson(res, 404, { error: problem("request.endpoint") });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "服务器处理请求时出错";
-    return sendJson(res, err?.status === 409 ? 409 : 400, { error: message });
+    return sendJson(res, err?.status === 409 ? 409 : 400, { error: err instanceof Error ? err : problem("request.failed") });
   }
 }

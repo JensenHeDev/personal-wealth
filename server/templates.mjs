@@ -1,3 +1,4 @@
+import { problem } from "./messages.mjs";
 import { getDb } from "./db.mjs";
 import { expenseCategories, isCash } from "./cash.mjs";
 import { conflict, nextRevision, planMoney, runPlanBatch, validKey } from "./planning.mjs";
@@ -7,15 +8,15 @@ export const templateFields = ["title", "kind", "amount_cents", "category", "is_
 export function validateTemplate(t, fund, credit) {
   if (!validKey(t.template_id) || typeof t.title !== "string" || !t.title.trim() || t.title.length > 24 ||
       typeof t.note !== "string" || t.note.length > 200 || [t.note, t.title].some(s => /\d{13,}/.test(s.replace(/[ -]/g, "")))) {
-    throw new Error("请填写模板名称（最多 24 字），备注不超过 200 字，勿包含完整卡号");
+    throw problem("template.fields");
   }
   if (!["expense", "income"].includes(t.kind) || !Number.isSafeInteger(t.amount_cents) || t.amount_cents <= 0 ||
       !expenseCategories.includes(t.category) || ![0, 1].includes(t.is_large) ||
       (t.kind === "income" && (t.category !== "other" || t.is_large || t.credit_id !== null))) {
-    throw new Error("请核对模板的收支类型、分类和金额");
+    throw problem("template.values");
   }
   if ((t.fund_id !== null && (!isCash(fund) || !fund.ledger_since || t.credit_id !== null)) ||
-      (t.credit_id !== null && !credit?.ledger_since)) throw new Error("请使用已开启流水的账户或仅统计");
+      (t.credit_id !== null && !credit?.ledger_since)) throw problem("template.account");
 }
 
 // Persist the defaults only. Applying a template never reuses an old date,
@@ -23,7 +24,7 @@ export function validateTemplate(t, fund, credit) {
 export async function saveTemplate(userId, body, method) {
   const db = await getDb();
   const id = body.template_id;
-  if (!validKey(id)) throw new Error("无效的模板编号");
+  if (!validKey(id)) throw problem("template.id");
   const read = () => db.get("SELECT * FROM entry_templates WHERE user_id=? AND template_id=?", [userId, id]);
   const current = await read();
   if (!current && method !== "POST") throw conflict();

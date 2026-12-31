@@ -54,6 +54,7 @@ export async function checkDesktopShell(origin) {
   }
   const { startLocal, saveConnection } = runInNewContext(source.slice(start, end) +
     "\nbuildMenu(loadConfig()); ({ startLocal: () => loadTargetIntoMainWindow(loadConfig()), saveConnection })", {
+    app: { getLocale: () => "zh-CN" },
     BrowserWindow: WindowStub, nativeTheme: theme, __dirname: fileURLToPath(new URL(".", import.meta.url)), path: { join },
     pathToFileURL, attachConnection, attachLedger, dialog: {}, Notification: { isSupported: () => true }, URL, webUrl,
     Menu: { buildFromTemplate: (template) => Menu.buildFromTemplate(template), setApplicationMenu: (m) => { menu = m; } },
@@ -94,7 +95,10 @@ export async function checkDesktopShell(origin) {
   }
   assert.equal((await saveConnection({ mode: "cloud", cloudUrl: "file:///fixture" })).ok, false);
   assert.equal(config.mode, "local");
+  config.language = "en";
   assert.equal((await saveConnection({ mode: "cloud", cloudUrl: origin + "///" })).ok, true);
+  assert.equal(menu.items[0].label, "Connection");
+  assert.ok(menu.items[1].submenu.items.some(item => item.label === "Preferences and backups…"));
   assert.equal(config.cloudUrl, origin);
   assert.equal(windows[2].target, origin + "/");
   assert.ok(windows[0].isDestroyed() && windows[1].isDestroyed());
@@ -118,7 +122,7 @@ function mockBridge() {
   window.desktopBridge = {
     getConfig: async () => {
       if (mode === "fail") throw new Error("模拟读取失败");
-      return { mode, cloudUrl: "http://127.0.0.1/ledger" };
+      return { mode, locale: mode === "cloud" ? "en" : "zh-CN", cloudUrl: "http://127.0.0.1/ledger" };
     },
     saveConfig: async (payload) => {
       fixture.saved.push(payload);
@@ -278,6 +282,8 @@ export async function checkEntryPages(win, runInPage, pressKey, setViewport) {
   });
   await win.loadURL(origin + "/connect?mode=cloud");
   await runInPage(() => {
+    check(document.documentElement.lang === "en" && $("h1").textContent === "Connection settings" &&
+      !/\p{Script=Han}/u.test(document.body.innerText), "英文连接页仍有中文");
     check($("#btn-cloud").checked && !$("#cloud-url").disabled && $("#cloud-url").value, "未回显云端配置");
     document.documentElement.style.fontSize = "200%";
     check(document.documentElement.scrollWidth <= innerWidth, "连接窗口大字模式横向溢出");
